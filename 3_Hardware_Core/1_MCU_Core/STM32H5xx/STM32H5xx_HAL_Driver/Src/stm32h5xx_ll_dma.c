@@ -65,55 +65,142 @@
 /** @addtogroup DMA_LL_Private_Macros
   * @{
   */
-#define IS_LL_DMA_ALL_CHANNEL_INSTANCE(INSTANCE, Channel) ((((INSTANCE) == GPDMA1)                && \
-                                                            (((Channel)  == LL_DMA_CHANNEL_0)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_1)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_2)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_3)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_4)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_5)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_6)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_7)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_ALL))) || \
-                                                           (((INSTANCE) == GPDMA2)                && \
-                                                            (((Channel)  == LL_DMA_CHANNEL_0)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_1)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_2)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_3)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_4)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_5)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_6)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_7)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_ALL))))
+#if defined(GPDMA1_Channel11)
+#define IS_LL_DMA_ALL_CHANNEL_INSTANCE(INSTANCE, Channel)  ((((INSTANCE) == GPDMA1)               && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_1)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_2)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_3)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_4)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_5)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_6)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_8)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_9)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_10)    || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_11)    || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_ALL))) || \
+                                                            (((INSTANCE) == GPDMA2)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_1)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_2)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_3)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_4)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_5)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_6)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_8)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_9)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_10)    || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_11)    || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_ALL))))
+#else
+#define IS_LL_DMA_ALL_CHANNEL_INSTANCE(INSTANCE, Channel)  ((((INSTANCE) == GPDMA1)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_1)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_2)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_3)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_4)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_5)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_6)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_ALL))) || \
+                                                            (((INSTANCE) == GPDMA2)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_1)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_2)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_3)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_4)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_5)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_6)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_ALL))))
+#endif /* GPDMA1_Channel11 */
 
-#define IS_LL_GPDMA_CHANNEL_INSTANCE(INSTANCE, Channel)   ((((INSTANCE) == GPDMA1)                && \
-                                                            (((Channel)  == LL_DMA_CHANNEL_0)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_1)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_2)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_3)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_4)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_5)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_6)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_7))) || \
-                                                           (((INSTANCE) == GPDMA2)                && \
-                                                            (((Channel)  == LL_DMA_CHANNEL_0)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_1)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_2)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_3)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_4)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_5)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_6)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_7))))
+#if defined(GPDMA1_Channel11)
+#define IS_LL_GPDMA_CHANNEL_INSTANCE(INSTANCE, Channel)    ((((INSTANCE) == GPDMA1)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_1)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_2)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_3)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_4)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_5)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_6)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_8)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_9)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_10)    || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_11))) || \
+                                                            (((INSTANCE) == GPDMA2)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_1)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_2)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_3)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_4)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_5)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_6)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_8)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_9)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_10)    || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_11))))
+#else
+#define IS_LL_GPDMA_CHANNEL_INSTANCE(INSTANCE, Channel)    ((((INSTANCE) == GPDMA1)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_1)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_2)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_3)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_4)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_5)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_6)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7))) || \
+                                                            (((INSTANCE) == GPDMA2)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_1)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_2)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_3)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_4)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_5)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_6)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7))))
+#endif /* GPDMA1_Channel11 */
 
-#define IS_LL_DMA_2D_CHANNEL_INSTANCE(INSTANCE, Channel)  ((((INSTANCE) == GPDMA1)                && \
-                                                            (((Channel)  == LL_DMA_CHANNEL_6)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_7))) || \
-                                                           (((INSTANCE) == GPDMA2)                && \
-                                                            (((Channel)  == LL_DMA_CHANNEL_6)     || \
-                                                             ((Channel)  == LL_DMA_CHANNEL_7))))
+#if defined(GPDMA1_Channel11)
+#define IS_LL_DMA_2D_CHANNEL_INSTANCE(INSTANCE, Channel)   ((((INSTANCE) == GPDMA1)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_10)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_11))) || \
+                                                            (((INSTANCE) == GPDMA2)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_10)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_11))))
+#else
+#define IS_LL_DMA_2D_CHANNEL_INSTANCE(INSTANCE, Channel)   ((((INSTANCE) == GPDMA1)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_6)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7))) || \
+                                                            (((INSTANCE) == GPDMA2)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_6)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7))))
+#endif /* GPDMA1_Channel11 */
 
 #define IS_LL_DMA_MODE(__VALUE__)                         (((__VALUE__) == LL_DMA_NORMAL) || \
                                                            ((__VALUE__) == LL_DMA_PFCTRL))
+
+#if defined(GPDMA1_Channel11)
+#define IS_LL_DMA_PFREQ_INSTANCE(INSTANCE, Channel)        ((((INSTANCE) == GPDMA1)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_1)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_11)))   || \
+                                                            (((INSTANCE) == GPDMA2)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_1)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_11))))
+#else
+#define IS_LL_DMA_PFREQ_INSTANCE(INSTANCE, Channel)        ((((INSTANCE) == GPDMA1)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7)))   || \
+                                                            (((INSTANCE) == GPDMA2)                && \
+                                                             (((Channel)  == LL_DMA_CHANNEL_0)     || \
+                                                              ((Channel)  == LL_DMA_CHANNEL_7))))
+#endif /* GPDMA1_Channel11 */
 
 #define IS_LL_DMA_DIRECTION(__VALUE__)                    (((__VALUE__) == LL_DMA_DIRECTION_MEMORY_TO_MEMORY) || \
                                                            ((__VALUE__) == LL_DMA_DIRECTION_PERIPH_TO_MEMORY) || \
@@ -160,13 +247,17 @@
 #define IS_LL_DMA_BLKHW_REQUEST(__VALUE__)                (((__VALUE__) == LL_DMA_HWREQUEST_SINGLEBURST) || \
                                                            ((__VALUE__) == LL_DMA_HWREQUEST_BLK))
 
-#if defined (I3C2)
+#if defined (PLAY1)
+#define IS_LL_DMA_TRIGGER_SELECTION(__VALUE__)             ((__VALUE__) <= LL_GPDMA1_TRIGGER_PLAY1_OUT15)
+#elif defined (I3C2)
 #define IS_LL_DMA_TRIGGER_SELECTION(__VALUE__)             ((__VALUE__) <= LL_GPDMA1_TRIGGER_EVENTOUT)
 #else
 #define IS_LL_DMA_TRIGGER_SELECTION(__VALUE__)             ((__VALUE__) <= LL_GPDMA1_TRIGGER_LPTIM6_CH2)
 #endif /* I3C2 */
 
-#if defined (I3C2)
+#if defined (ADF1)
+#define IS_LL_DMA_REQUEST_SELECTION(__VALUE__)             ((__VALUE__) <= LL_GPDMA1_REQUEST_ADF1_FLT0)
+#elif defined (I3C2)
 #define IS_LL_DMA_REQUEST_SELECTION(__VALUE__)             ((__VALUE__) <= LL_GPDMA1_REQUEST_I3C2_RS)
 #else
 #define IS_LL_DMA_REQUEST_SELECTION(__VALUE__)             ((__VALUE__) <= LL_GPDMA1_REQUEST_LPTIM6_UE)
@@ -229,7 +320,8 @@
 
 #define IS_LL_DMA_CHANNEL_DEST_SEC(__VALUE__)             (((__VALUE__) == LL_DMA_CHANNEL_DEST_NSEC) || \
                                                            ((__VALUE__) == LL_DMA_CHANNEL_DEST_SEC))
-#endif /* defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
+
+#endif /* (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
 /**
   * @}
   */
@@ -262,6 +354,11 @@
   *         @arg @ref LL_DMA_CHANNEL_5
   *         @arg @ref LL_DMA_CHANNEL_6
   *         @arg @ref LL_DMA_CHANNEL_7
+  *         @arg @ref LL_DMA_CHANNEL_8 (*)
+  *         @arg @ref LL_DMA_CHANNEL_9 (*)
+  *         @arg @ref LL_DMA_CHANNEL_10 (*)
+  *         @arg @ref LL_DMA_CHANNEL_11 (*)
+  * @note   (*) Availability depends on devices.
   * @retval An ErrorStatus enumeration value:
   *          - SUCCESS : DMA registers are de-initialized.
   *          - ERROR   : DMA registers are not de-initialized.
@@ -346,7 +443,7 @@ uint32_t LL_DMA_DeInit(DMA_TypeDef *DMAx, uint32_t Channel)
 
 #if defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U)
     LL_DMA_DisableChannelSecure(DMAx, Channel);
-#endif /* defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
+#endif /* (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
   }
 
   return (uint32_t)status;
@@ -372,6 +469,11 @@ uint32_t LL_DMA_DeInit(DMA_TypeDef *DMAx, uint32_t Channel)
   *         @arg @ref LL_DMA_CHANNEL_5
   *         @arg @ref LL_DMA_CHANNEL_6
   *         @arg @ref LL_DMA_CHANNEL_7
+  *         @arg @ref LL_DMA_CHANNEL_8 (*)
+  *         @arg @ref LL_DMA_CHANNEL_9 (*)
+  *         @arg @ref LL_DMA_CHANNEL_10 (*)
+  *         @arg @ref LL_DMA_CHANNEL_11 (*)
+  * @note   (*) Availability depends on devices.
   * @param  DMA_InitStruct pointer to a @ref LL_DMA_InitTypeDef structure.
   * @retval An ErrorStatus enumeration value:
   *          - SUCCESS : DMA registers are initialized.
@@ -405,6 +507,10 @@ uint32_t LL_DMA_Init(DMA_TypeDef *DMAx, uint32_t Channel, LL_DMA_InitTypeDef *DM
   assert_param(IS_LL_DMA_LINK_BASEADDR(DMA_InitStruct->LinkedListBaseAddr));
   assert_param(IS_LL_DMA_LINK_ADDR_OFFSET(DMA_InitStruct->LinkedListAddrOffset));
   assert_param(IS_LL_DMA_MODE(DMA_InitStruct->Mode));
+  if (DMA_InitStruct->Mode == LL_DMA_PFCTRL)
+  {
+    assert_param(IS_LL_DMA_PFREQ_INSTANCE(DMAx, Channel));
+  }
 
   /* Check DMA instance */
   if (IS_LL_GPDMA_CHANNEL_INSTANCE(DMAx, Channel) != 0U)
@@ -663,6 +769,11 @@ void LL_DMA_ListStructInit(LL_DMA_InitLinkedListTypeDef *DMA_InitLinkedListStruc
   *         @arg @ref LL_DMA_CHANNEL_5
   *         @arg @ref LL_DMA_CHANNEL_6
   *         @arg @ref LL_DMA_CHANNEL_7
+  *         @arg @ref LL_DMA_CHANNEL_8 (*)
+  *         @arg @ref LL_DMA_CHANNEL_9 (*)
+  *         @arg @ref LL_DMA_CHANNEL_10 (*)
+  *         @arg @ref LL_DMA_CHANNEL_11 (*)
+  * @note   (*) Availability depends on devices.
   * @retval An ErrorStatus enumeration value:
   *          - SUCCESS : DMA registers are de-initialized.
   *          - ERROR   : DMA registers are not de-initialized.
@@ -690,6 +801,11 @@ uint32_t LL_DMA_List_DeInit(DMA_TypeDef *DMAx, uint32_t Channel)
   *         @arg @ref LL_DMA_CHANNEL_5
   *         @arg @ref LL_DMA_CHANNEL_6
   *         @arg @ref LL_DMA_CHANNEL_7
+  *         @arg @ref LL_DMA_CHANNEL_8 (*)
+  *         @arg @ref LL_DMA_CHANNEL_9 (*)
+  *         @arg @ref LL_DMA_CHANNEL_10 (*)
+  *         @arg @ref LL_DMA_CHANNEL_11 (*)
+  * @note   (*) Availability depends on devices.
   * @param  DMA_InitLinkedListStruct pointer to
   *         a @ref LL_DMA_InitLinkedListTypeDef structure.
   * @retval An ErrorStatus enumeration value:
@@ -742,7 +858,7 @@ void LL_DMA_NodeStructInit(LL_DMA_InitNodeTypeDef *DMA_InitNodeStruct)
   /* Set DMA_InitNodeStruct fields to default values */
 #if defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U)
   DMA_InitNodeStruct->DestSecure               = LL_DMA_CHANNEL_DEST_NSEC;
-#endif /* defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
+#endif /* (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
   DMA_InitNodeStruct->DestAllocatedPort        = LL_DMA_DEST_ALLOCATED_PORT0;
   DMA_InitNodeStruct->DestHWordExchange        = LL_DMA_DEST_HALFWORD_PRESERVE;
   DMA_InitNodeStruct->DestByteExchange         = LL_DMA_DEST_BYTE_PRESERVE;
@@ -751,7 +867,7 @@ void LL_DMA_NodeStructInit(LL_DMA_InitNodeTypeDef *DMA_InitNodeStruct)
   DMA_InitNodeStruct->DestDataWidth            = LL_DMA_DEST_DATAWIDTH_BYTE;
 #if defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U)
   DMA_InitNodeStruct->SrcSecure                = LL_DMA_CHANNEL_SRC_NSEC;
-#endif /* defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
+#endif /* (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
   DMA_InitNodeStruct->SrcAllocatedPort         = LL_DMA_SRC_ALLOCATED_PORT0;
   DMA_InitNodeStruct->SrcByteExchange          = LL_DMA_SRC_BYTE_PRESERVE;
   DMA_InitNodeStruct->DataAlignment            = LL_DMA_DATA_ALIGN_ZEROPADD;
@@ -765,6 +881,7 @@ void LL_DMA_NodeStructInit(LL_DMA_InitNodeTypeDef *DMA_InitNodeStruct)
   DMA_InitNodeStruct->BlkHWRequest             = LL_DMA_HWREQUEST_SINGLEBURST;
   DMA_InitNodeStruct->Direction                = LL_DMA_DIRECTION_MEMORY_TO_MEMORY;
   DMA_InitNodeStruct->Request                  = 0x00000000U;
+  DMA_InitNodeStruct->Mode                     = LL_DMA_NORMAL;
   DMA_InitNodeStruct->BlkRptDestAddrUpdateMode = LL_DMA_BLKRPT_DEST_ADDR_INCREMENT;
   DMA_InitNodeStruct->BlkRptSrcAddrUpdateMode  = LL_DMA_BLKRPT_SRC_ADDR_INCREMENT;
   DMA_InitNodeStruct->DestAddrUpdateMode       = LL_DMA_BURST_DEST_ADDR_INCREMENT;
@@ -794,7 +911,7 @@ void LL_DMA_NodeStructInit(LL_DMA_InitNodeTypeDef *DMA_InitNodeStruct)
   *         LL_DMA_LinkNodeTypeDef parameters.
   * @retval None
   */
-uint32_t LL_DMA_CreateLinkNode(LL_DMA_InitNodeTypeDef *DMA_InitNodeStruct, LL_DMA_LinkNodeTypeDef *pNode)
+uint32_t LL_DMA_CreateLinkNode(const LL_DMA_InitNodeTypeDef *DMA_InitNodeStruct, LL_DMA_LinkNodeTypeDef *pNode)
 {
   uint32_t reg_counter = 0U;
 
@@ -825,7 +942,7 @@ uint32_t LL_DMA_CreateLinkNode(LL_DMA_InitNodeTypeDef *DMA_InitNodeStruct, LL_DM
 #if defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U)
   assert_param(IS_LL_DMA_CHANNEL_SRC_SEC(DMA_InitNodeStruct->SrcSecure));
   assert_param(IS_LL_DMA_CHANNEL_DEST_SEC(DMA_InitNodeStruct->DestSecure));
-#endif /* defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
+#endif /* (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
 
   /* Check trigger polarity */
   if (DMA_InitNodeStruct->TriggerPolarity != LL_DMA_TRIG_POLARITY_MASKED)
@@ -834,8 +951,6 @@ uint32_t LL_DMA_CreateLinkNode(LL_DMA_InitNodeTypeDef *DMA_InitNodeStruct, LL_DM
     assert_param(IS_LL_DMA_TRIGGER_SELECTION(DMA_InitNodeStruct->TriggerSelection));
   }
 
-  /* Check node type */
-  if (DMA_InitNodeStruct->NodeType == LL_DMA_GPDMA_LINEAR_NODE)
   {
     assert_param(IS_LL_DMA_BURST_LENGTH(DMA_InitNodeStruct->SrcBurstLength));
     assert_param(IS_LL_DMA_BURST_LENGTH(DMA_InitNodeStruct->DestBurstLength));
@@ -888,7 +1003,7 @@ uint32_t LL_DMA_CreateLinkNode(LL_DMA_InitNodeTypeDef *DMA_InitNodeStruct, LL_DM
 #if defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U)
     pNode->LinkRegisters[reg_counter] |= (DMA_InitNodeStruct->DestSecure | \
                                           DMA_InitNodeStruct->SrcSecure);
-#endif /* defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
+#endif /* (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U) */
 
     /* Update CTR1 register fields */
     pNode->LinkRegisters[reg_counter] |= (DMA_InitNodeStruct->DestAllocatedPort                              | \
@@ -1003,7 +1118,6 @@ uint32_t LL_DMA_CreateLinkNode(LL_DMA_InitNodeTypeDef *DMA_InitNodeStruct, LL_DM
     reg_counter++;
   }
 
-
   /* Update CTR3 register fields for 2D addressing channels */
   if (DMA_InitNodeStruct->NodeType == LL_DMA_GPDMA_2D_NODE)
   {
@@ -1074,6 +1188,11 @@ uint32_t LL_DMA_CreateLinkNode(LL_DMA_InitNodeTypeDef *DMA_InitNodeStruct, LL_DM
       pNode->LinkRegisters[reg_counter] |= (DMA_InitNodeStruct->UpdateRegisters & (DMA_CLLR_UT3 | DMA_CLLR_UB2));
     }
   }
+  else
+  {
+    /* Reset of the CLLR of the node being created */
+    pNode->LinkRegisters[reg_counter] = 0U;
+  }
 
   return (uint32_t)SUCCESS;
 }
@@ -1120,11 +1239,11 @@ void LL_DMA_DisconnectNextLinkNode(LL_DMA_LinkNodeTypeDef *pLinkNode, uint32_t L
   * @}
   */
 
-#endif /* defined (GPDMA1) */
+#endif /* GPDMA1 */
 
 /**
   * @}
   */
 
-#endif /* defined (USE_FULL_LL_DRIVER) */
+#endif /* USE_FULL_LL_DRIVER */
 

@@ -112,6 +112,8 @@
         And then application must send a associated dynamic address through HAL_I3C_Ctrl_SetDynAddr().
         This procedure in loop automatically in hardware side until a target respond to repeated ENTDAA sequence.
         The application is informed of the end of the procedure at reception of HAL_I3C_CtrlDAACpltCallback().
+        Then application can easily retrieve ENTDAA payload information through HAL_I3C_Get_ENTDAA_Payload_Info()
+        function.
         At the end of procedure, the function HAL_I3C_Ctrl_ConfigBusDevices() must be called to store in hardware
         register part the target capabilities as Dynamic address, IBI support with or without additional data byte,
         Controller role request support, Controller stop transfer after IBI through I3C_DeviceConfTypeDef structure.
@@ -125,9 +127,24 @@
         The I3C_XferTypeDef structure contains different parameters about Control, Status buffer,
         and Transmit and Receive buffer.
         Use HAL_I3C_AddDescToFrame() function each time application add a descriptor in the frame before call
-        an IO operation interface
+        a Controller IO operation interface
         One element of the frame descriptor correspond to one frame to manage through IO operation.
 
+    (#) To check if I3C target device is ready for communication, use the function HAL_I3C_Ctrl_IsDeviceI3C_Ready()
+
+    (#) To check if I2C target device is ready for communication, use the function HAL_I3C_Ctrl_IsDeviceI2C_Ready()
+
+    (#) To send a message header {S + 0x7E + W + STOP}, use the function HAL_I3C_Ctrl_GenerateArbitration().
+    (#) To insert a target reset pattern before the STOP of a transmitted frame containing a RSTACT CCC command,
+        the application must enable the reset pattern configuration using HAL_I3C_Ctrl_SetConfigResetPattern()
+        before calling HAL_I3C_Ctrl_TransmitCCC() or HAL_I3C_Ctrl_ReceiveCCC() interfaces.
+
+        To have a standard STOP emitted at the end of a frame containing a RSTACT CCC command, the application must
+        disable the reset pattern configuration using HAL_I3C_Ctrl_SetConfigResetPattern() before calling
+        HAL_I3C_Ctrl_TransmitCCC() or HAL_I3C_Ctrl_ReceiveCCC() interfaces.
+
+        Use HAL_I3C_Ctrl_SetConfigResetPattern() function to configure the insertion of the reset pattern at
+        the end of a Frame, and HAL_I3C_Ctrl_GetConfigResetPattern() to retrieve reset pattern configuration.
 
     (#) For I3C IO operations, three operation modes are available within this driver :
 
@@ -175,6 +192,11 @@
           using HAL_I3C_Ctrl_Receive_IT() or HAL_I3C_Ctrl_Receive_DMA()
       (+) At reception end of transfer, HAL_I3C_CtrlRxCpltCallback() is executed and users can
            add their own code by customization of function pointer HAL_I3C_CtrlRxCpltCallback()
+      (+) Transfer in multiple direction (transmit/receive) in controller mode a Common Command Code in a direct
+          communication or an amount of private data in an I2C or I3C communication in non-blocking mode using
+          HAL_I3C_Ctrl_MultipleTransfer_IT() or HAL_I3C_Ctrl_MultipleTransfer_DMA()
+      (+) At the end of transfer, HAL_I3C_CtrlMultipleXferCpltCallback() is executed and users can
+          add their own code by customization of function pointer HAL_I3C_CtrlMultipleXferCpltCallback()
       (+) Transmit in target mode an amount of private data in an I3C communication in non-blocking mode
           using HAL_I3C_Tgt_Transmit_IT() or HAL_I3C_Tgt_Transmit_DMA()
       (+) At transmission end of transfer, HAL_I3C_TgtTxCpltCallback() is executed and users can
@@ -232,6 +254,8 @@
      Function HAL_I3C_RegisterCallback() allows to register following callbacks:
        (+) CtrlTxCpltCallback   : callback for Controller transmission CCC, I3C private or I2C end of transfer.
        (+) CtrlRxCpltCallback   : callback for Controller reception CCC, I3C private or I2C end of transfer.
+       (+) CtrlMultipleXferCpltCallback : callback for Controller multiple Direct CCC, I3C private or I2C
+           end of transfer.
        (+) CtrlDAACpltCallback  : callback for Controller Enter Dynamic Address Assignment end of transfer.
        (+) TgtTxCpltCallback    : callback for Target transmission I3C private end of transfer.
        (+) TgtRxCpltCallback    : callback for Target reception I3C private end of transfer.
@@ -258,6 +282,8 @@
      This function allows to reset following callbacks:
        (+) CtrlTxCpltCallback   : callback for Controller transmission CCC, I3C private or I2C end of transfer.
        (+) CtrlRxCpltCallback   : callback for Controller reception CCC, I3C private or I2C end of transfer.
+       (+) CtrlMultipleXferCpltCallback : callback for Controller multiple Direct CCC, I3C private or I2C
+           end of transfer.
        (+) CtrlDAACpltCallback  : callback for Controller Enter Dynamic Address Assignment end of transfer.
        (+) TgtTxCpltCallback    : callback for Target transmission I3C private end of transfer.
        (+) TgtRxCpltCallback    : callback for Target reception I3C private end of transfer.
@@ -328,7 +354,7 @@
 #define I3C_XFER_TARGET_IBI           (0x00000040U)
 #define I3C_XFER_CONTROLLER_TX_IT     (0x00000080U)
 #define I3C_XFER_CONTROLLER_RX_IT     (0x00000100U)
-#define I3C_XFER_CONTROLLER_RX_CCC_IT (0x00000200U)
+#define I3C_XFER_CONTROLLER_RX_CCC_IT (0x00000400U)
 #define I3C_XFER_CONTROLLER_DAA_IT    (0x00001000U)
 
 /* Private defines for control buffer prior preparation */
@@ -341,36 +367,173 @@
 #define I3C_BROADCAST_RSTDAA          (0x00000006U)
 #define I3C_BROADCAST_ENTDAA          (0x00000007U)
 
+/* Private define to split ENTDAA payload */
+#define I3C_DCR_IN_PAYLOAD_SHIFT       56
+#define I3C_PID_IN_PAYLOAD_MASK        0xFFFFFFFFFFFFU
+
+/* Private define to split PID */
+/* Bits[47:33]: MIPI Manufacturer ID */
+#define I3C_MIPIMID_PID_SHIFT          33
+#define I3C_MIPIMID_PID_MASK           0x7FFFU
+
+/* Bit[32]: Provisioned ID Type Selector */
+#define I3C_IDTSEL_PID_SHIFT           32
+#define I3C_IDTSEL_PID_MASK            0x01U
+
+/* Bits[31:16]: Part ID */
+#define I3C_PART_ID_PID_SHIFT          16
+#define I3C_PART_ID_PID_MASK           0xFFFFU
+
+/* Bits[15:12]: MIPI Instance ID */
+#define I3C_MIPIID_PID_SHIFT           12
+#define I3C_MIPIID_PID_MASK            0xFU
 /**
   * @}
   */
 
 /* Private macro -----------------------------------------------------------------------------------------------------*/
+
+/** @brief  Get Provisioned ID in payload (64bits) receive during ENTDAA procedure.
+  * @param  __PAYLOAD__ specifies the Device Characteristics capabilities retrieve during ENTDAA procedure.
+  *         This parameter must be a number between Min_Data=0x00(uint64_t) and Max_Data=0xFFFFFFFFFFFFFFFF.
+  * @retval The value of PID Return value between Min_Data=0x00 and Max_Data=0xFFFFFFFFFFFF.
+  */
+#define I3C_GET_PID(__PAYLOAD__) ((uint64_t)(__PAYLOAD__) & I3C_PID_IN_PAYLOAD_MASK)
+
+/** @brief  Get MIPI Manufacturer ID in PID (48bits).
+  * @param  __PID__ specifies the Provisioned ID retrieve during ENTDAA procedure.
+  *         This parameter must be a number between Min_Data=0x00(uint64_t) and Max_Data=0xFFFFFFFFFFFF.
+  * @retval The value of MIPI ID Return value between Min_Data=0x00 and Max_Data=0x7FFF.
+  */
+#define I3C_GET_MIPIMID(__PID__) ((uint16_t)((uint64_t)(__PID__) >> I3C_MIPIMID_PID_SHIFT) & \
+                                  I3C_MIPIMID_PID_MASK)
+
+/** @brief  Get Type Selector in PID (48bits).
+  * @param  __PID__ specifies the Provisioned ID retrieve during ENTDAA procedure.
+  *         This parameter must be a number between Min_Data=0x00(uint64_t) and Max_Data=0xFFFFFFFFFFFF.
+  * @retval The value of Type Selector Return 0 or 1.
+  */
+#define I3C_GET_IDTSEL(__PID__) ((uint8_t)((uint64_t)(__PID__) >> I3C_IDTSEL_PID_SHIFT) & \
+                                 I3C_IDTSEL_PID_MASK)
+
+/** @brief  Get Part ID in PID (48bits).
+  * @param  __PID__ specifies the Provisioned ID retrieve during ENTDAA procedure.
+  *         This parameter must be a number between Min_Data=0x00(uint64_t) and Max_Data=0xFFFFFFFFFFFF.
+  * @retval The value of Part ID Return value between Min_Data=0x00 and Max_Data=0xFFFF.
+  */
+#define I3C_GET_PART_ID(__PID__) ((uint16_t)((uint64_t)(__PID__) >> I3C_PART_ID_PID_SHIFT) & \
+                                  I3C_PART_ID_PID_MASK)
+
+/** @brief  Get Instance ID in PID (48bits).
+  * @param  __PID__ specifies the Provisioned ID retrieve during ENTDAA procedure.
+  *         This parameter must be a number between Min_Data=0x00(uint64_t) and Max_Data=0xFFFFFFFFFFFF.
+  * @retval The value of Instance ID Return value between Min_Data=0x00 and Max_Data=0xF.
+  */
+#define I3C_GET_MIPIID(__PID__) ((uint8_t)((uint64_t)(__PID__) >> I3C_MIPIID_PID_SHIFT) & \
+                                 I3C_MIPIID_PID_MASK)
+
+/** @brief  Get Device Characterics in payload (64bits) receive during ENTDAA procedure.
+  * @param  __PAYLOAD__ specifies the Device Characteristics capabilities retrieve during ENTDAA procedure.
+  *         This parameter must be a number between Min_Data=0x00(uint64_t) and Max_Data=0xFFFFFFFFFFFFFFFFFF.
+  * @retval The value of BCR Return value between Min_Data=0x00 and Max_Data=0xFF.
+  */
+#define I3C_GET_DCR(__PAYLOAD__) (((uint32_t)((uint64_t)(__PAYLOAD__) >> I3C_DCR_IN_PAYLOAD_SHIFT)) & \
+                                  I3C_DCR_DCR)
+
+/** @brief  Get Advanced Capabilities.
+  * @param  __BCR__ specifies the Bus Characteristics capabilities retrieve during ENTDAA procedure.
+  *         This parameter must be a number between Min_Data=0x00 and Max_Data=0xFF.
+  * @retval The value of advanced capabilities:
+  *           ENABLE: supports optional advanced capabilities.
+  *           DISABLE: not supports optional advanced capabilities.
+  */
+#define I3C_GET_ADVANCED_CAPABLE(__BCR__) (((((__BCR__) & I3C_BCR_BCR5_Msk) >> \
+                                             I3C_BCR_BCR5_Pos) == 1U) ? ENABLE : DISABLE)
+
+/** @brief  Get virtual target support.
+  * @param  __BCR__ specifies the Bus Characteristics capabilities retrieve during ENTDAA procedure.
+  *         This parameter must be a number between Min_Data=0x00 and Max_Data=0xFF.
+  * @retval The value of offline capable:
+  *           ENABLE: is a Virtual Target
+  *           DISABLE: is not a Virtual Target
+  */
+#define I3C_GET_VIRTUAL_TGT(__BCR__) (((((__BCR__) & I3C_BCR_BCR4_Msk) >> \
+                                        I3C_BCR_BCR4_Pos) == 1U) ? ENABLE : DISABLE)
+
+/** @brief  Get offline capable.
+  * @param  __BCR__ specifies the Bus Characteristics capabilities retrieve during ENTDAA procedure.
+  *         This parameter must be a number between Min_Data=0x00 and Max_Data=0xFF.
+  * @retval The value of offline capable
+  *           ENABLE: Device will not always respond to I3C Bus commands
+  *           DISABLE: Device will always respond to I3C Bus commands
+  */
+#define I3C_GET_OFFLINE_CAPABLE(__BCR__) (((((__BCR__) & I3C_BCR_BCR3_Msk) >> \
+                                            I3C_BCR_BCR3_Pos) == 1U) ? ENABLE : DISABLE)
+
+/** @brief  Get Max data speed limitation.
+  * @param  __BCR__ specifies the Bus Characteristics capabilities retrieve during ENTDAA procedure.
+  *         This parameter must be a number between Min_Data=0x00 and Max_Data=0xFF.
+  * @retval The value of offline capable:
+  *           ENABLE: Limitation
+  *           DISABLE: No Limitation
+  */
+#define I3C_GET_MAX_DATA_SPEED_LIMIT(__BCR__) (((((__BCR__) & I3C_BCR_BCR0_Msk) >> \
+                                                 I3C_BCR_BCR0_Pos) == 1U) ? ENABLE : DISABLE)
+
+/** @brief  Change uint32_t variable form big endian to little endian.
+  * @param  __DATA__ .uint32_t variable in big endian.
+  *         This parameter must be a number between Min_Data=0x00(uint32_t) and Max_Data=0xFFFFFFFF.
+  * @retval uint32_t variable in little endian.
+  */
+#define I3C_BIG_TO_LITTLE_ENDIAN(__DATA__) ((uint32_t)((((__DATA__) & 0xff000000U) >> 24) | \
+                                                       (((__DATA__) & 0x00ff0000U) >> 8)  | \
+                                                       (((__DATA__) & 0x0000ff00U) << 8)  | \
+                                                       (((__DATA__) & 0x000000ffU) << 24)))
+
 /* Private variables -------------------------------------------------------------------------------------------------*/
+/** @addtogroup  I3C_Private_Variables
+  * @{
+  */
+/* Structure containing address device and message type used for the private function I3C_Ctrl_IsDevice_Ready() */
+typedef struct
+{
+  uint8_t   Address;            /* Dynamic or Static target Address */
+  uint32_t  MessageType;        /* Message Type */
+
+} I3C_DeviceTypeDef;
+/**
+  * @}
+  */
 
 /* Private function prototypes ---------------------------------------------------------------------------------------*/
 /** @addtogroup I3C_Private_Functions
   * @{
   */
-static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
-static HAL_StatusTypeDef I3C_Ctrl_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
-static HAL_StatusTypeDef I3C_Tgt_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
-static HAL_StatusTypeDef I3C_Tgt_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
+static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Ctrl_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Tgt_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Tgt_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
 #if defined(HAL_DMA_MODULE_ENABLED)
-static HAL_StatusTypeDef I3C_Tgt_Tx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
-static HAL_StatusTypeDef I3C_Tgt_Rx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
+static HAL_StatusTypeDef I3C_Tgt_Tx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Tgt_Rx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
 #endif /* HAL_DMA_MODULE_ENABLED */
-static HAL_StatusTypeDef I3C_Tgt_HotJoin_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
-static HAL_StatusTypeDef I3C_Tgt_CtrlRole_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
-static HAL_StatusTypeDef I3C_Tgt_IBI_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
-static HAL_StatusTypeDef I3C_Ctrl_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
-static HAL_StatusTypeDef I3C_Ctrl_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
+static HAL_StatusTypeDef I3C_Tgt_HotJoin_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Tgt_CtrlRole_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Tgt_IBI_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Ctrl_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Ctrl_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Ctrl_Multiple_Xfer_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Ctrl_Tx_Listen_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Ctrl_Rx_Listen_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Ctrl_Multiple_Xfer_Listen_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
 #if defined(HAL_DMA_MODULE_ENABLED)
-static HAL_StatusTypeDef I3C_Ctrl_Tx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
-static HAL_StatusTypeDef I3C_Ctrl_Rx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
+static HAL_StatusTypeDef I3C_Ctrl_Tx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Ctrl_Rx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Ctrl_Multiple_Xfer_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
 #endif /* HAL_DMA_MODULE_ENABLED */
-static HAL_StatusTypeDef I3C_Ctrl_DAA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
-static HAL_StatusTypeDef I3C_Abort_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources);
+static HAL_StatusTypeDef I3C_Ctrl_DAA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+static HAL_StatusTypeDef I3C_Abort_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks);
+
 static HAL_StatusTypeDef I3C_WaitOnDAAUntilTimeout(I3C_HandleTypeDef *hi3c, uint32_t timeout, uint32_t tickstart);
 static HAL_StatusTypeDef I3C_WaitOnFlagUntilTimeout(I3C_HandleTypeDef *hi3c, uint32_t flag, FlagStatus flagstatus,
                                                     uint32_t timeout, uint32_t tickstart);
@@ -391,10 +554,22 @@ static void I3C_DMAError(DMA_HandleTypeDef *hdma);
 #endif /* HAL_DMA_MODULE_ENABLED */
 static void I3C_Enable_IRQ(I3C_HandleTypeDef *hi3c, uint32_t InterruptRequest);
 static void I3C_Disable_IRQ(I3C_HandleTypeDef *hi3c, uint32_t InterruptRequest);
-static HAL_StatusTypeDef I3C_TxBuffer_PriorPreparation(I3C_HandleTypeDef *hi3c, uint8_t counter, uint32_t option);
+static HAL_StatusTypeDef I3C_Xfer_PriorPreparation(I3C_HandleTypeDef *hi3c, uint8_t counter, uint32_t option);
+static uint32_t I3C_FillTxBuffer_CCC(I3C_HandleTypeDef *hi3c,
+                                     uint32_t           indexDesc,
+                                     uint32_t           txSize,
+                                     uint32_t           txCurrentIndex);
+static uint32_t I3C_FillTxBuffer_Private(I3C_HandleTypeDef *hi3c,
+                                         uint32_t           indexDesc,
+                                         uint32_t           txSize,
+                                         uint32_t           txCurrentIndex);
 static HAL_StatusTypeDef I3C_ControlBuffer_PriorPreparation(I3C_HandleTypeDef *hi3c,
                                                             uint8_t            counter,
                                                             uint32_t           option);
+static HAL_StatusTypeDef I3C_Ctrl_IsDevice_Ready(I3C_HandleTypeDef *hi3c,
+                                                 const I3C_DeviceTypeDef *pDevice,
+                                                 uint32_t           trials,
+                                                 uint32_t           timeout);
 static void I3C_TreatErrorCallback(I3C_HandleTypeDef *hi3c);
 /**
   * @}
@@ -470,16 +645,28 @@ HAL_StatusTypeDef HAL_I3C_Init(I3C_HandleTypeDef *hi3c)
     {
 #if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
       /* Init the I3C Callback settings */
-      hi3c->CtrlTxCpltCallback        = HAL_I3C_CtrlTxCpltCallback;        /* Legacy weak CtrlTxCpltCallback          */
-      hi3c->CtrlRxCpltCallback        = HAL_I3C_CtrlRxCpltCallback;        /* Legacy weak CtrlRxCpltCallback          */
-      hi3c->CtrlDAACpltCallback       = HAL_I3C_CtrlDAACpltCallback;       /* Legacy weak CtrlDAACpltCallback         */
-      hi3c->TgtReqDynamicAddrCallback = HAL_I3C_TgtReqDynamicAddrCallback; /* Legacy weak TgtReqDynamicAddrCallback   */
-      hi3c->TgtTxCpltCallback         = HAL_I3C_TgtTxCpltCallback;         /* Legacy weak TgtTxCpltCallback           */
-      hi3c->TgtRxCpltCallback         = HAL_I3C_TgtRxCpltCallback;         /* Legacy weak TgtRxCpltCallback           */
-      hi3c->TgtHotJoinCallback        = HAL_I3C_TgtHotJoinCallback;        /* Legacy weak TgtHotJoinCallback          */
-      hi3c->NotifyCallback            = HAL_I3C_NotifyCallback;            /* Legacy weak NotifyCallback              */
-      hi3c->ErrorCallback             = HAL_I3C_ErrorCallback;             /* Legacy weak ErrorCallback               */
-      hi3c->AbortCpltCallback         = HAL_I3C_AbortCpltCallback;         /* Legacy weak AbortCpltCallback           */
+      /* Legacy weak CtrlTxCpltCallback            */
+      hi3c->CtrlTxCpltCallback            = HAL_I3C_CtrlTxCpltCallback;
+      /* Legacy weak CtrlRxCpltCallback            */
+      hi3c->CtrlRxCpltCallback            = HAL_I3C_CtrlRxCpltCallback;
+      /* Legacy weak CtrlMultipleXferCpltCallback  */
+      hi3c->CtrlMultipleXferCpltCallback  = HAL_I3C_CtrlMultipleXferCpltCallback;
+      /* Legacy weak CtrlDAACpltCallback           */
+      hi3c->CtrlDAACpltCallback           = HAL_I3C_CtrlDAACpltCallback;
+      /* Legacy weak TgtReqDynamicAddrCallback     */
+      hi3c->TgtReqDynamicAddrCallback     = HAL_I3C_TgtReqDynamicAddrCallback;
+      /* Legacy weak TgtTxCpltCallback             */
+      hi3c->TgtTxCpltCallback             = HAL_I3C_TgtTxCpltCallback;
+      /* Legacy weak TgtRxCpltCallback             */
+      hi3c->TgtRxCpltCallback             = HAL_I3C_TgtRxCpltCallback;
+      /* Legacy weak TgtHotJoinCallback            */
+      hi3c->TgtHotJoinCallback            = HAL_I3C_TgtHotJoinCallback;
+      /* Legacy weak NotifyCallback                */
+      hi3c->NotifyCallback                = HAL_I3C_NotifyCallback;
+      /* Legacy weak ErrorCallback                 */
+      hi3c->ErrorCallback                 = HAL_I3C_ErrorCallback;
+      /* Legacy weak AbortCpltCallback             */
+      hi3c->AbortCpltCallback             = HAL_I3C_AbortCpltCallback;
 
       /* Check on the MSP init callback */
       if (hi3c->MspInitCallback == NULL)
@@ -664,6 +851,8 @@ __weak void HAL_I3C_MspDeInit(I3C_HandleTypeDef *hi3c)
                   Tx CCC transfer is completed.
              (++) Users must implement HAL_I3C_CtrlRxCpltCallback() function when the reception of private data or
                   Rx CCC transfer is completed.
+             (++) Users must implement HAL_I3C_CtrlMultipleXferCpltCallback() function when the multiple
+                  transfer of CCC, I3C private or I2C transfer is completed.
              (++) Users must implement HAL_I3C_CtrlDAACpltCallback() function when Dynamic Address Assignment
                   procedure is completed.
              (++) Users must implement HAL_I3C_TgtReqDynamicAddrCallback() function in the controller application
@@ -701,6 +890,7 @@ __weak void HAL_I3C_MspDeInit(I3C_HandleTypeDef *hi3c)
   *                            This parameter can be one of the following values:
   *                            @arg @ref HAL_I3C_CTRL_TX_COMPLETE_CB_ID
   *                            @arg @ref HAL_I3C_CTRL_RX_COMPLETE_CB_ID
+  *                            @arg @ref HAL_I3C_CTRL_MULTIPLE_XFER_COMPLETE_CB_ID
   *                            @arg @ref HAL_I3C_CTRL_DAA_COMPLETE_CB_ID
   *                            @arg @ref HAL_I3C_TGT_TX_COMPLETE_CB_ID
   *                            @arg @ref HAL_I3C_TGT_RX_COMPLETE_CB_ID
@@ -740,6 +930,10 @@ HAL_StatusTypeDef HAL_I3C_RegisterCallback(I3C_HandleTypeDef *hi3c,
 
         case HAL_I3C_CTRL_RX_COMPLETE_CB_ID :
           hi3c->CtrlRxCpltCallback = pCallback;
+          break;
+
+        case HAL_I3C_CTRL_MULTIPLE_XFER_COMPLETE_CB_ID :
+          hi3c->CtrlMultipleXferCpltCallback = pCallback;
           break;
 
         case HAL_I3C_CTRL_DAA_COMPLETE_CB_ID :
@@ -931,6 +1125,7 @@ HAL_StatusTypeDef HAL_I3C_RegisterTgtHotJoinCallback(I3C_HandleTypeDef *hi3c,
   *                            This parameter can be one of the following values:
   *                            @arg @ref HAL_I3C_CTRL_TX_COMPLETE_CB_ID
   *                            @arg @ref HAL_I3C_CTRL_RX_COMPLETE_CB_ID
+  *                            @arg @ref HAL_I3C_CTRL_MULTIPLE_XFER_COMPLETE_CB_ID
   *                            @arg @ref HAL_I3C_CTRL_DAA_COMPLETE_CB_ID
   *                            @arg @ref HAL_I3C_TGT_REQ_DYNAMIC_ADDR_CB_ID
   *                            @arg @ref HAL_I3C_TGT_TX_COMPLETE_CB_ID
@@ -959,51 +1154,68 @@ HAL_StatusTypeDef HAL_I3C_UnRegisterCallback(I3C_HandleTypeDef *hi3c, HAL_I3C_Ca
       switch (callbackID)
       {
         case HAL_I3C_CTRL_TX_COMPLETE_CB_ID :
-          hi3c->CtrlTxCpltCallback = HAL_I3C_CtrlTxCpltCallback;             /* Legacy weak CtrlTxCpltCallback        */
+          /* Legacy weak CtrlTxCpltCallback               */
+          hi3c->CtrlTxCpltCallback = HAL_I3C_CtrlTxCpltCallback;
           break;
 
         case HAL_I3C_CTRL_RX_COMPLETE_CB_ID :
-          hi3c->CtrlRxCpltCallback = HAL_I3C_CtrlRxCpltCallback;             /* Legacy weak CtrlRxCpltCallback        */
+          /* Legacy weak CtrlRxCpltCallback               */
+          hi3c->CtrlRxCpltCallback = HAL_I3C_CtrlRxCpltCallback;
+          break;
+
+        case HAL_I3C_CTRL_MULTIPLE_XFER_COMPLETE_CB_ID :
+          /* Legacy weak CtrlMultipleXferCpltCallback     */
+          hi3c->CtrlMultipleXferCpltCallback = HAL_I3C_CtrlMultipleXferCpltCallback;
           break;
 
         case HAL_I3C_CTRL_DAA_COMPLETE_CB_ID :
-          hi3c->CtrlDAACpltCallback = HAL_I3C_CtrlDAACpltCallback;           /* Legacy weak CtrlDAACpltCallback       */
+          /* Legacy weak CtrlDAACpltCallback              */
+          hi3c->CtrlDAACpltCallback = HAL_I3C_CtrlDAACpltCallback;
           break;
 
         case HAL_I3C_TGT_REQ_DYNAMIC_ADDR_CB_ID :
-          hi3c->TgtReqDynamicAddrCallback = HAL_I3C_TgtReqDynamicAddrCallback;/*Legacy weak TgtReqDynamicAddrCallback */
+          /*Legacy weak TgtReqDynamicAddrCallback          */
+          hi3c->TgtReqDynamicAddrCallback = HAL_I3C_TgtReqDynamicAddrCallback;
           break;
 
         case HAL_I3C_TGT_TX_COMPLETE_CB_ID :
-          hi3c->TgtTxCpltCallback = HAL_I3C_TgtTxCpltCallback;               /* Legacy weak TgtTxCpltCallback         */
+          /* Legacy weak TgtTxCpltCallback                 */
+          hi3c->TgtTxCpltCallback = HAL_I3C_TgtTxCpltCallback;
           break;
 
         case HAL_I3C_TGT_RX_COMPLETE_CB_ID :
-          hi3c->TgtRxCpltCallback = HAL_I3C_TgtRxCpltCallback;               /* Legacy weak TgtRxCpltCallback         */
+          /* Legacy weak TgtRxCpltCallback                 */
+          hi3c->TgtRxCpltCallback = HAL_I3C_TgtRxCpltCallback;
           break;
 
         case HAL_I3C_TGT_HOTJOIN_CB_ID :
-          hi3c->TgtHotJoinCallback = HAL_I3C_TgtHotJoinCallback;             /* Legacy weak TgtHotJoinCallback        */
+          /* Legacy weak TgtHotJoinCallback                */
+          hi3c->TgtHotJoinCallback = HAL_I3C_TgtHotJoinCallback;
           break;
 
         case HAL_I3C_NOTIFY_CB_ID :
-          hi3c->NotifyCallback = HAL_I3C_NotifyCallback;                     /* Legacy weak NotifyCallback            */
+          /* Legacy weak NotifyCallback                    */
+          hi3c->NotifyCallback = HAL_I3C_NotifyCallback;
           break;
 
         case HAL_I3C_ERROR_CB_ID :
-          hi3c->ErrorCallback = HAL_I3C_ErrorCallback;                       /* Legacy weak ErrorCallback             */
+          /* Legacy weak ErrorCallback                     */
+          hi3c->ErrorCallback = HAL_I3C_ErrorCallback;
           break;
 
         case HAL_I3C_ABORT_CB_ID :
-          hi3c->AbortCpltCallback = HAL_I3C_AbortCpltCallback;               /* Legacy weak AbortCpltCallback         */
+          /* Legacy weak AbortCpltCallback                 */
+          hi3c->AbortCpltCallback = HAL_I3C_AbortCpltCallback;
           break;
 
         case HAL_I3C_MSPINIT_CB_ID :
-          hi3c->MspInitCallback = HAL_I3C_MspInit;                           /* Legacy weak MspInit                   */
+          /* Legacy weak MspInit                           */
+          hi3c->MspInitCallback = HAL_I3C_MspInit;
           break;
 
         case HAL_I3C_MSPDEINIT_CB_ID :
-          hi3c->MspDeInitCallback = HAL_I3C_MspDeInit;                       /* Legacy weak MspDeInit                 */
+          /* Legacy weak MspDeInit                         */
+          hi3c->MspDeInitCallback = HAL_I3C_MspDeInit;
           break;
 
         default :
@@ -1017,11 +1229,13 @@ HAL_StatusTypeDef HAL_I3C_UnRegisterCallback(I3C_HandleTypeDef *hi3c, HAL_I3C_Ca
       switch (callbackID)
       {
         case HAL_I3C_MSPINIT_CB_ID :
-          hi3c->MspInitCallback = HAL_I3C_MspInit;                            /* Legacy weak MspInit                  */
+          /* Legacy weak MspInit                           */
+          hi3c->MspInitCallback = HAL_I3C_MspInit;
           break;
 
         case HAL_I3C_MSPDEINIT_CB_ID :
-          hi3c->MspDeInitCallback = HAL_I3C_MspDeInit;                        /* Legacy weak MspDeInit                */
+          /* Legacy weak MspDeInit                         */
+          hi3c->MspDeInitCallback = HAL_I3C_MspDeInit;
           break;
 
         default :
@@ -1107,7 +1321,6 @@ HAL_StatusTypeDef HAL_I3C_ActivateNotification(I3C_HandleTypeDef *hi3c, I3C_Xfer
             hi3c->ptrRxFunc = &I3C_ReceiveWordTreatment;
           }
         }
-
         /* Store the target event treatment function */
         hi3c->XferISR = I3C_Tgt_Event_ISR;
       }
@@ -1124,7 +1337,6 @@ HAL_StatusTypeDef HAL_I3C_ActivateNotification(I3C_HandleTypeDef *hi3c, I3C_Xfer
 
       /* Note : The I3C interrupts must be enabled after unlocking current process to avoid the risk
       of I3C interrupt handle execution before current process unlock */
-
       /* Enable selected notifications */
       I3C_Enable_IRQ(hi3c, (interruptMask | I3C_XFER_LISTEN_IT));
     }
@@ -1212,6 +1424,22 @@ __weak void HAL_I3C_CtrlRxCpltCallback(I3C_HandleTypeDef *hi3c)
 
   /* NOTE : This function Should not be modified, when the callback is needed,
             the HAL_I3C_CtrlRxCpltCallback could be implemented in the user file
+   */
+}
+
+/**
+  * @brief  Controller multiple Direct CCC Command, I3C private or I2C transfer Complete callback.
+  * @param  hi3c : [IN] Pointer to an I3C_HandleTypeDef structure that contains the configuration information
+  *                     for the specified I3C.
+  * @retval None
+  */
+__weak void HAL_I3C_CtrlMultipleXferCpltCallback(I3C_HandleTypeDef *hi3c)
+{
+  /* Prevent unused argument(s) compilation warning */
+  UNUSED(hi3c);
+
+  /* NOTE : This function Should not be modified, when the callback is needed,
+            the HAL_I3C_CtrlMultipleXferCpltCallback could be implemented in the user file
    */
 }
 
@@ -1390,10 +1618,12 @@ void HAL_I3C_EV_IRQHandler(I3C_HandleTypeDef *hi3c) /* Derogation MISRAC2012-Rul
   uint32_t it_flags   = READ_REG(hi3c->Instance->EVR);
   uint32_t it_sources = READ_REG(hi3c->Instance->IER);
 
+  uint32_t it_masks   = (uint32_t)(it_flags & it_sources);
+
   /* I3C events treatment */
   if (hi3c->XferISR != NULL)
   {
-    hi3c->XferISR(hi3c, it_flags, it_sources);
+    hi3c->XferISR(hi3c, it_masks);
   }
 }
 /**
@@ -1431,9 +1661,13 @@ void HAL_I3C_EV_IRQHandler(I3C_HandleTypeDef *hi3c) /* Derogation MISRAC2012-Rul
              All different characteristics must be fill through structure I3C_DeviceConfTypeDef.
              This function is called only when mode is Controller.
 
-         (+) Call the function HAL_I3C_AddDescToFrame() to prepare the full transfer usecase in a transfer descriptor
-             which contained different buffer pointers and their associated size through I3C_XferTypeDef.
+         (+) Call the function HAL_I3C_AddDescToFrame() to prepare the full transfer usecase in a Controller transfer
+             descriptor which contained different buffer pointers and their associated size through I3C_XferTypeDef.
              This function must be called before initiate any communication transfer.
+         (+) Call the function HAL_I3C_Ctrl_SetConfigResetPattern() to configure the insertion of the reset pattern
+             at the end of a Frame.
+         (+) Call the function HAL_I3C_Ctrl_GetConfigResetPattern() to get the current reset pattern configuration
+
      [..]
        (@) Users must call all above functions after I3C initialization.
 
@@ -1907,10 +2141,12 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_ConfigBusDevices(I3C_HandleTypeDef           *hi3
 }
 
 /**
-  * @brief  Add Private or CCC descriptor in the user data transfer descriptor.
-  * @note   This function must be called before initiate any communication transfer. This function help the preparation
-  *         of the full transfer usecase in a transfer descriptor which contained different buffer pointers
-  *         and their associated size through I3C_XferTypeDef.
+  * @brief  Add Private or CCC descriptor in the user data transfer controller descriptor.
+  * @note   This function must be called before initiate initiate any controller communication transfer. This function
+  *         help the preparation of the full transfer usecase in a transfer descriptor which contained different buffer
+  *         pointers and their associated size through I3C_XferTypeDef.
+  * @note   The Tx FIFO threshold @ref HAL_I3C_TXFIFO_THRESHOLD_4_4 is not allowed when the transfer descriptor contains
+  *         multiple transmission frames.
   * @param  hi3c          : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                               for the specified I3C.
   * @param  pCCCDesc      : [IN]  Pointer to an I3C_CCCTypeDef structure that contains the CCC descriptor information.
@@ -1930,7 +2166,6 @@ HAL_StatusTypeDef HAL_I3C_AddDescToFrame(I3C_HandleTypeDef         *hi3c,
 {
   HAL_I3C_StateTypeDef handle_state;
   HAL_StatusTypeDef status = HAL_OK;
-  uint32_t direction = HAL_I3C_DIRECTION_WRITE;
 
   /* check on the handle */
   if (hi3c == NULL)
@@ -1947,21 +2182,22 @@ HAL_StatusTypeDef HAL_I3C_AddDescToFrame(I3C_HandleTypeDef         *hi3c,
     hi3c->pCCCDesc      = pCCCDesc;
     hi3c->pPrivateDesc  = pPrivateDesc;
     hi3c->pXferData     = pXferData;
+    hi3c->RxXferCount   = 0;
+    hi3c->TxXferCount   = 0;
 
     /* Prepare Direction, and Check on user parameters */
     if (((option & I3C_OPERATION_TYPE_MASK) == LL_I3C_CONTROLLER_MTYPE_CCC) ||
         ((option & I3C_OPERATION_TYPE_MASK) == LL_I3C_CONTROLLER_MTYPE_DIRECT))
     {
       /* Check on user parameters */
-      if ((pCCCDesc == NULL) || (pXferData == NULL) || (nbFrame < 1U))
+      if ((pCCCDesc == NULL)  ||
+          (pXferData == NULL) ||
+          (nbFrame < 1U)      ||
+          (((option & (I3C_OPERATION_TYPE_MASK        | I3C_DEFINE_BYTE_MASK)) == \
+            (LL_I3C_CONTROLLER_MTYPE_DIRECT | I3C_DEFINE_BYTE_MASK)) && (pCCCDesc->CCCBuf.Size == 0U)))
       {
         hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
         status = HAL_ERROR;
-      }
-      else
-      {
-        /* Update direction of frame */
-        direction = hi3c->pCCCDesc->Direction;
       }
     }
     else
@@ -1971,11 +2207,6 @@ HAL_StatusTypeDef HAL_I3C_AddDescToFrame(I3C_HandleTypeDef         *hi3c,
       {
         hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
         status = HAL_ERROR;
-      }
-      else
-      {
-        /* Update direction of frame */
-        direction = hi3c->pPrivateDesc->Direction;
       }
     }
 
@@ -1991,22 +2222,120 @@ HAL_StatusTypeDef HAL_I3C_AddDescToFrame(I3C_HandleTypeDef         *hi3c,
           status = HAL_ERROR;
         }
 
-        /* Compute TxBuffer if CCC defining byte or direction Write */
-        if (((direction == HAL_I3C_DIRECTION_WRITE) && (pXferData->TxBuf.pBuffer != NULL)) ||
-            (((option & I3C_DEFINE_BYTE_MASK) != 0U) && (direction == HAL_I3C_DIRECTION_READ)))
+        /* I3C Tx Buffer prior preparation, set and check RxCount */
+        if (I3C_Xfer_PriorPreparation(hi3c, nbFrame, option) != HAL_OK)
         {
-          /* I3C Tx Buffer prior preparation */
-          if (I3C_TxBuffer_PriorPreparation(hi3c, nbFrame, option) != HAL_OK)
-          {
-            hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
-            status = HAL_ERROR;
-          }
+          status = HAL_ERROR;
         }
       }
       else
       {
         status = HAL_BUSY;
       }
+    }
+  }
+
+  return status;
+}
+
+/**
+  * @brief Set the configuration of the inserted reset pattern at the end of a Frame.
+  * @note  When the transfer descriptor contains multiple frames with RESTART option, the reset pattern at the end of
+  *        RSTACT CCC frame is not possible.
+  * @param  hi3c         : [IN] Pointer to an I3C_HandleTypeDef structure that contains
+  *                             the configuration information for the specified I3C.
+  * @param  resetPattern : [IN] Specifies the reset pattern configuration.
+  *                             It can be a value of @ref I3C_RESET_PATTERN
+  * @retval HAL Status   :      Value from HAL_StatusTypeDef enumeration.
+  */
+HAL_StatusTypeDef HAL_I3C_Ctrl_SetConfigResetPattern(I3C_HandleTypeDef *hi3c, uint32_t resetPattern)
+{
+  HAL_StatusTypeDef status = HAL_OK;
+  HAL_I3C_StateTypeDef handle_state;
+
+  /* check on the handle */
+  if (hi3c == NULL)
+  {
+    status = HAL_ERROR;
+  }
+  else
+  {
+    /* Check the instance and the mode parameters */
+    assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
+    assert_param(IS_I3C_MODE(hi3c->Mode));
+    assert_param(IS_I3C_RESET_PATTERN(resetPattern));
+
+    /* Get I3C handle state */
+    handle_state = hi3c->State;
+
+    /* check on the Mode */
+    if (hi3c->Mode != HAL_I3C_MODE_CONTROLLER)
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+      status = HAL_ERROR;
+    }
+    /* check on the State */
+    else if ((handle_state != HAL_I3C_STATE_READY) && (handle_state != HAL_I3C_STATE_LISTEN))
+    {
+      status = HAL_BUSY;
+    }
+    else
+    {
+      hi3c->State = HAL_I3C_STATE_BUSY;
+
+      if (resetPattern == HAL_I3C_RESET_PATTERN_ENABLE)
+      {
+        LL_I3C_EnableResetPattern(hi3c->Instance);
+      }
+      else
+      {
+        LL_I3C_DisableResetPattern(hi3c->Instance);
+      }
+
+      /* At the end of process update state to Previous state */
+      I3C_StateUpdate(hi3c);
+    }
+  }
+
+  return status;
+}
+
+/**
+  * @brief Get the configuration of the inserted reset pattern at the end of a Frame.
+  * @param  hi3c          : [IN] Pointer to an I3C_HandleTypeDef structure that contains
+  *                              the configuration information for the specified I3C.
+  * @param  pResetPattern : [OUT] Pointer to the current reset pattern configuration.
+  *                               It can be a value of @ref I3C_RESET_PATTERN
+  * @retval HAL Status    :       Value from HAL_StatusTypeDef enumeration.
+  */
+HAL_StatusTypeDef HAL_I3C_Ctrl_GetConfigResetPattern(I3C_HandleTypeDef *hi3c, uint32_t *pResetPattern)
+{
+  HAL_StatusTypeDef status = HAL_OK;
+
+  /* check on the handle */
+  if (hi3c == NULL)
+  {
+    status = HAL_ERROR;
+  }
+  /* Check on user parameters */
+  else if (pResetPattern == NULL)
+  {
+    status = HAL_ERROR;
+  }
+  else
+  {
+    /* Check the instance and the mode parameters */
+    assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
+    assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    /* Check if the reset pattern configuration is enabled */
+    if (LL_I3C_IsEnabledResetPattern(hi3c->Instance) == 1U)
+    {
+      *pResetPattern     = HAL_I3C_RESET_PATTERN_ENABLE;
+    }
+    else
+    {
+      *pResetPattern     = HAL_I3C_RESET_PATTERN_DISABLE;
     }
   }
 
@@ -2375,12 +2704,20 @@ HAL_StatusTypeDef HAL_I3C_GetConfigFifo(I3C_HandleTypeDef *hi3c, I3C_FifoConfTyp
          (+) Call the function HAL_I3C_Ctrl_Receive() to receive private data in polling mode.
          (+) Call the function HAL_I3C_Ctrl_Receive_IT() to receive private data in interrupt mode.
          (+) Call the function HAL_I3C_Ctrl_Receive_DMA() to receive private data in DMA mode.
+         (+) Call the function HAL_I3C_Ctrl_MultipleTransfer_IT() to transfer I3C or I2C private data or CCC command
+             in multiple direction in interrupt mode.
+         (+) Call the function HAL_I3C_Ctrl_MultipleTransfer_DMA() to transfer I3C or I2C private data or CCC command
+             in multiple direction in DMA mode.
          (+) Call the function HAL_I3C_Ctrl_DynAddrAssign() to send a broadcast ENTDAA CCC
              command in polling mode.
          (+) Call the function HAL_I3C_Ctrl_DynAddrAssign_IT() to send a broadcast ENTDAA CCC
              command in interrupt mode.
          (+) Call the function HAL_I3C_Ctrl_SetDynAddr() to set, asscociate the target dynamic address
              during the Dynamic Address Assignment processus.
+         (+) Call the function HAL_I3C_Ctrl_IsDeviceI3C_Ready() to check if I3C target device is ready.
+         (+) Call the function HAL_I3C_Ctrl_IsDeviceI2C_Ready() to check if I2C target device is ready.
+         (+) Call the function HAL_I3C_Ctrl_GenerateArbitration to send arbitration
+            (message header {S + 0x7E + W + STOP}) in polling mode
 
          (+) Those functions are called only when mode is Controller.
 
@@ -2391,6 +2728,8 @@ HAL_StatusTypeDef HAL_I3C_GetConfigFifo(I3C_HandleTypeDef *hi3c, I3C_FifoConfTyp
 /**
   * @brief  Controller transmit direct write or a broadcast CCC command in polling mode.
   * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
+  * @note   The Tx FIFO threshold @ref HAL_I3C_TXFIFO_THRESHOLD_4_4 is not allowed when the transfer descriptor contains
+  *         multiple transmission frames.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmission buffers
@@ -2423,7 +2762,8 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_TransmitCCC(I3C_HandleTypeDef *hi3c,
     handle_state = hi3c->State;
 
     /* Check on user parameters */
-    if (pXferData == NULL)
+    if ((pXferData == NULL) ||
+        ((hi3c->TxXferCount != 0U) && (pXferData->TxBuf.pBuffer == NULL)))
     {
       hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
       status = HAL_ERROR;
@@ -2552,6 +2892,8 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_TransmitCCC(I3C_HandleTypeDef *hi3c,
 /**
   * @brief  Controller transmit direct write or a broadcast CCC command in interrupt mode.
   * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
+  * @note   The Tx FIFO threshold @ref HAL_I3C_TXFIFO_THRESHOLD_4_4 is not allowed when the transfer descriptor contains
+  *         multiple transmission frames.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmission buffers
@@ -2580,7 +2922,8 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_TransmitCCC_IT(I3C_HandleTypeDef *hi3c,
     handle_state = hi3c->State;
 
     /* Check on user parameters */
-    if (pXferData == NULL)
+    if ((pXferData == NULL) ||
+        ((hi3c->TxXferCount != 0U) && (pXferData->TxBuf.pBuffer == NULL)))
     {
       hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
       status = HAL_ERROR;
@@ -2600,9 +2943,19 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_TransmitCCC_IT(I3C_HandleTypeDef *hi3c,
     {
       /* Set handle transfer parameters */
       hi3c->ErrorCode = HAL_I3C_ERROR_NONE;
-      hi3c->State     = HAL_I3C_STATE_BUSY_TX;
+
+      if (handle_state == HAL_I3C_STATE_LISTEN)
+      {
+        hi3c->XferISR = I3C_Ctrl_Tx_Listen_Event_ISR;
+      }
+      else
+      {
+        hi3c->XferISR = I3C_Ctrl_Tx_ISR;
+      }
+
       hi3c->pXferData = pXferData;
-      hi3c->XferISR   = I3C_Ctrl_Tx_ISR;
+      hi3c->State     = HAL_I3C_STATE_BUSY_TX;
+
 
       /* Check on the Tx threshold to know the Tx treatment process : byte or word */
       if (LL_I3C_GetTxFIFOThreshold(hi3c->Instance) == LL_I3C_TXFIFO_THRESHOLD_1_4)
@@ -2634,6 +2987,8 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_TransmitCCC_IT(I3C_HandleTypeDef *hi3c,
 /**
   * @brief  Controller transmit direct write or a broadcast CCC command in DMA mode.
   * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
+  * @note   The Tx FIFO threshold @ref HAL_I3C_TXFIFO_THRESHOLD_4_4 is not allowed when the transfer descriptor contains
+  *         multiple transmission frames.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmission buffers
@@ -2665,7 +3020,8 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_TransmitCCC_DMA(I3C_HandleTypeDef *hi3c,
     handle_state = hi3c->State;
 
     /* Check on user parameters */
-    if (pXferData == NULL)
+    if ((pXferData == NULL) ||
+        ((hi3c->TxXferCount != 0U) && (pXferData->TxBuf.pBuffer == NULL)))
     {
       hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
       status = HAL_ERROR;
@@ -2690,10 +3046,10 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_TransmitCCC_DMA(I3C_HandleTypeDef *hi3c,
     else
     {
       /* Set handle transfer parameters */
-      hi3c->ErrorCode = HAL_I3C_ERROR_NONE;
-      hi3c->State     = HAL_I3C_STATE_BUSY_TX;
-      hi3c->pXferData = pXferData;
-      hi3c->XferISR   = I3C_Ctrl_Tx_DMA_ISR;
+      hi3c->ErrorCode     = HAL_I3C_ERROR_NONE;
+      hi3c->XferISR       = I3C_Ctrl_Tx_DMA_ISR;
+      hi3c->pXferData     = pXferData;
+      hi3c->State         = HAL_I3C_STATE_BUSY_TX;
 
       /*------------------------------------ I3C DMA channel for Control Data ----------------------------------------*/
       /* Set the I3C DMA transfer complete callback */
@@ -2823,7 +3179,7 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_TransmitCCC_DMA(I3C_HandleTypeDef *hi3c,
 /**
   * @brief  Controller transmit direct read CCC command in polling mode.
   * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
-  * @note   The RxBufferSize must be equal to the sum of all RxBufferSize exist in the descriptor.
+  * @note   The RxBuf.Size must be equal to the sum of all RxBuf.Size exist in the descriptor.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmission buffers
@@ -2848,7 +3204,6 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_ReceiveCCC(I3C_HandleTypeDef *hi3c,
   }
   else
   {
-
     /* Check the instance and the mode parameters */
     assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
     assert_param(IS_I3C_MODE(hi3c->Mode));
@@ -2857,7 +3212,9 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_ReceiveCCC(I3C_HandleTypeDef *hi3c,
     handle_state = hi3c->State;
 
     /* Check on user parameters */
-    if ((pXferData == NULL) || (pXferData->RxBuf.pBuffer == NULL))
+    if ((pXferData == NULL)                     ||
+        (pXferData->RxBuf.pBuffer == NULL)      ||
+        ((pXferData->TxBuf.pBuffer == NULL) && (hi3c->TxXferCount != 0U)))
     {
       hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
       status = HAL_ERROR;
@@ -3008,7 +3365,7 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_ReceiveCCC(I3C_HandleTypeDef *hi3c,
 /**
   * @brief  Controller transmit direct read CCC command in interrupt mode.
   * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
-  * @note   The RxBufferSize must be equal to the sum of all RxBufferSize exist in the descriptor.
+  * @note   The RxBuf.Size must be equal to the sum of all RxBuf.Size exist in the descriptor.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmission buffers
@@ -3029,7 +3386,6 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_ReceiveCCC_IT(I3C_HandleTypeDef *hi3c,
   }
   else
   {
-
     /* Check the instance and the mode parameters */
     assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
     assert_param(IS_I3C_MODE(hi3c->Mode));
@@ -3038,7 +3394,9 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_ReceiveCCC_IT(I3C_HandleTypeDef *hi3c,
     handle_state = hi3c->State;
 
     /* Check on user parameters */
-    if ((pXferData == NULL) || (pXferData->RxBuf.pBuffer == NULL))
+    if ((pXferData == NULL)                     ||
+        (pXferData->RxBuf.pBuffer == NULL)      ||
+        ((pXferData->TxBuf.pBuffer == NULL) && (hi3c->TxXferCount != 0U)))
     {
       hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
       status = HAL_ERROR;
@@ -3058,10 +3416,17 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_ReceiveCCC_IT(I3C_HandleTypeDef *hi3c,
     {
       /* Set handle transfer parameters */
       hi3c->ErrorCode   = HAL_I3C_ERROR_NONE;
-      hi3c->State       = HAL_I3C_STATE_BUSY_RX;
+      if (handle_state == HAL_I3C_STATE_LISTEN)
+      {
+        hi3c->XferISR   = I3C_Ctrl_Rx_Listen_Event_ISR;
+      }
+      else
+      {
+        hi3c->XferISR   = I3C_Ctrl_Rx_ISR;
+      }
       hi3c->pXferData   = pXferData;
       hi3c->RxXferCount = pXferData->RxBuf.Size;
-      hi3c->XferISR     = I3C_Ctrl_Rx_ISR;
+      hi3c->State       = HAL_I3C_STATE_BUSY_RX;
 
       /* Check on CCC defining byte */
       if (hi3c->TxXferCount != 0U)
@@ -3142,7 +3507,9 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_ReceiveCCC_DMA(I3C_HandleTypeDef *hi3c,
     handle_state = hi3c->State;
 
     /* Check on user parameters */
-    if ((pXferData == NULL) || (pXferData->RxBuf.pBuffer == NULL))
+    if ((pXferData == NULL)                     ||
+        (pXferData->RxBuf.pBuffer == NULL)      ||
+        ((pXferData->TxBuf.pBuffer == NULL) && (hi3c->TxXferCount != 0U)))
     {
       hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
       status = HAL_ERROR;
@@ -3173,10 +3540,10 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_ReceiveCCC_DMA(I3C_HandleTypeDef *hi3c,
     {
       /* Set handle transfer parameters */
       hi3c->ErrorCode   = HAL_I3C_ERROR_NONE;
-      hi3c->State       = HAL_I3C_STATE_BUSY_RX;
+      hi3c->XferISR     = I3C_Ctrl_Rx_DMA_ISR;
       hi3c->pXferData   = pXferData;
       hi3c->RxXferCount = hi3c->pXferData->RxBuf.Size;
-      hi3c->XferISR     = I3C_Ctrl_Rx_DMA_ISR;
+      hi3c->State       = HAL_I3C_STATE_BUSY_RX;
 
       /*------------------------------------ I3C DMA channel for Control Data ----------------------------------------*/
       /* Set the I3C DMA transfer complete callback */
@@ -3362,7 +3729,9 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_ReceiveCCC_DMA(I3C_HandleTypeDef *hi3c,
 /**
   * @brief  Controller private write in polling mode.
   * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
-  * @note   The TxBufferSize must be equal to the sum of all TxBufferSize exist in the descriptor.
+  * @note   The Tx FIFO threshold @ref HAL_I3C_TXFIFO_THRESHOLD_4_4 is not allowed when the transfer descriptor contains
+  *         multiple transmission frames.
+  * @note   The TxBuf.Size must be equal to the sum of all TxBuf.Size exist in the descriptor.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmission buffers
@@ -3395,7 +3764,8 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Transmit(I3C_HandleTypeDef   *hi3c,
     handle_state = hi3c->State;
 
     /* Check on user parameters */
-    if (pXferData == NULL)
+    if ((pXferData == NULL) ||
+        ((hi3c->TxXferCount != 0U) && (pXferData->TxBuf.pBuffer == NULL)))
     {
       hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
       status = HAL_ERROR;
@@ -3417,7 +3787,6 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Transmit(I3C_HandleTypeDef   *hi3c,
       hi3c->ErrorCode     = HAL_I3C_ERROR_NONE;
       hi3c->State         = HAL_I3C_STATE_BUSY_TX;
       hi3c->pXferData     = pXferData;
-      hi3c->TxXferCount   = hi3c->pXferData->TxBuf.Size;
 
       /* Check on the Tx threshold to know the Tx treatment process : byte or word */
       if (LL_I3C_GetTxFIFOThreshold(hi3c->Instance) == LL_I3C_TXFIFO_THRESHOLD_1_4)
@@ -3524,7 +3893,9 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Transmit(I3C_HandleTypeDef   *hi3c,
 /**
   * @brief  Controller private write in interrupt mode.
   * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
-  * @note   The TxBufferSize must be equal to the sum of all TxBufferSize exist in the descriptor.
+  * @note   The Tx FIFO threshold @ref HAL_I3C_TXFIFO_THRESHOLD_4_4 is not allowed when the transfer descriptor contains
+  *         multiple transmission frames.
+  * @note   The TxBuf.Size must be equal to the sum of all TxBuf.Size exist in the descriptor.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmission buffers
@@ -3553,7 +3924,8 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Transmit_IT(I3C_HandleTypeDef   *hi3c,
     handle_state = hi3c->State;
 
     /* Check on user parameters */
-    if (pXferData == NULL)
+    if ((pXferData == NULL) ||
+        ((hi3c->TxXferCount != 0U) && (pXferData->TxBuf.pBuffer == NULL)))
     {
       hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
       status = HAL_ERROR;
@@ -3573,10 +3945,16 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Transmit_IT(I3C_HandleTypeDef   *hi3c,
     {
       /* Set handle transfer parameters */
       hi3c->ErrorCode     = HAL_I3C_ERROR_NONE;
-      hi3c->State         = HAL_I3C_STATE_BUSY_TX;
+      if (handle_state == HAL_I3C_STATE_LISTEN)
+      {
+        hi3c->XferISR     = I3C_Ctrl_Tx_Listen_Event_ISR;
+      }
+      else
+      {
+        hi3c->XferISR     = I3C_Ctrl_Tx_ISR;
+      }
       hi3c->pXferData     = pXferData;
-      hi3c->TxXferCount   = hi3c->pXferData->TxBuf.Size;
-      hi3c->XferISR       = I3C_Ctrl_Tx_ISR;
+      hi3c->State         = HAL_I3C_STATE_BUSY_TX;
 
       /* Check on the Tx threshold to know the Tx treatment process : byte or word */
       if (LL_I3C_GetTxFIFOThreshold(hi3c->Instance) == LL_I3C_TXFIFO_THRESHOLD_1_4)
@@ -3608,7 +3986,9 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Transmit_IT(I3C_HandleTypeDef   *hi3c,
 /**
   * @brief  Controller private write in DMA mode.
   * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
-  * @note   The TxBufferSize must be equal to the sum of all TxBufferSize exist in the descriptor.
+  * @note   The Tx FIFO threshold @ref HAL_I3C_TXFIFO_THRESHOLD_4_4 is not allowed when the transfer descriptor contains
+  *         multiple transmission frames.
+  * @note   The TxBuf.Size must be equal to the sum of all TxBuf.Size exist in the descriptor.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmission buffers
@@ -3640,7 +4020,8 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Transmit_DMA(I3C_HandleTypeDef   *hi3c,
     handle_state = hi3c->State;
 
     /* Check on user parameters */
-    if (pXferData == NULL)
+    if ((pXferData == NULL) ||
+        ((hi3c->TxXferCount != 0U) && (pXferData->TxBuf.pBuffer == NULL)))
     {
       hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
       status = HAL_ERROR;
@@ -3666,10 +4047,9 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Transmit_DMA(I3C_HandleTypeDef   *hi3c,
     {
       /* Set handle transfer parameters */
       hi3c->ErrorCode     = HAL_I3C_ERROR_NONE;
+      hi3c->XferISR       = I3C_Ctrl_Tx_DMA_ISR;
       hi3c->State         = HAL_I3C_STATE_BUSY_TX;
       hi3c->pXferData     = pXferData;
-      hi3c->TxXferCount   = hi3c->pXferData->TxBuf.Size;
-      hi3c->XferISR       = I3C_Ctrl_Tx_DMA_ISR;
 
       /*------------------------------------ I3C DMA channel for Control Data ----------------------------------------*/
       /* Set the I3C DMA transfer complete callback */
@@ -3799,7 +4179,7 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Transmit_DMA(I3C_HandleTypeDef   *hi3c,
 /**
   * @brief  Controller private read in polling mode.
   * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
-  * @note   The RxBufferSize must be equal to the sum of all RxBufferSize exist in the descriptor.
+  * @note   The RxBuf.Size must be equal to the sum of all RxBuf.Size exist in the descriptor.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required reception buffers
@@ -3961,7 +4341,7 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Receive(I3C_HandleTypeDef   *hi3c,
 /**
   * @brief  Controller private read in interrupt mode.
   * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
-  * @note   The RxBufferSize must be equal to the sum of all RxSize exist in the descriptor.
+  * @note   The RxBuf.Size must be equal to the sum of all RxBuf.Size exist in the descriptor.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required reception buffers
@@ -4010,10 +4390,17 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Receive_IT(I3C_HandleTypeDef   *hi3c,
     {
       /* Set handle transfer parameters */
       hi3c->ErrorCode     = HAL_I3C_ERROR_NONE;
-      hi3c->State         = HAL_I3C_STATE_BUSY_RX;
+      if (handle_state == HAL_I3C_STATE_LISTEN)
+      {
+        hi3c->XferISR     = I3C_Ctrl_Rx_Listen_Event_ISR;
+      }
+      else
+      {
+        hi3c->XferISR     = I3C_Ctrl_Rx_ISR;
+      }
       hi3c->pXferData     = pXferData;
       hi3c->RxXferCount   = hi3c->pXferData->RxBuf.Size;
-      hi3c->XferISR       = I3C_Ctrl_Rx_ISR;
+      hi3c->State         = HAL_I3C_STATE_BUSY_RX;
 
       /* Check on the Rx threshold to know the Rx treatment process : byte or word */
       if (LL_I3C_GetRxFIFOThreshold(hi3c->Instance) == LL_I3C_RXFIFO_THRESHOLD_1_4)
@@ -4045,7 +4432,7 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Receive_IT(I3C_HandleTypeDef   *hi3c,
 /**
   * @brief  Controller private read in DMA mode.
   * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
-  * @note   The RxBufferSize must be equal to the sum of all RxSize exist in the descriptor.
+  * @note   The RxBuf.Size must be equal to the sum of all RxBuf.Size exist in the descriptor.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required reception buffers
@@ -4103,10 +4490,10 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Receive_DMA(I3C_HandleTypeDef   *hi3c,
     {
       /* Set handle transfer parameters */
       hi3c->ErrorCode     = HAL_I3C_ERROR_NONE;
-      hi3c->State         = HAL_I3C_STATE_BUSY_RX;
+      hi3c->XferISR       = I3C_Ctrl_Rx_DMA_ISR;
       hi3c->pXferData     = pXferData;
       hi3c->RxXferCount   = hi3c->pXferData->RxBuf.Size;
-      hi3c->XferISR       = I3C_Ctrl_Rx_DMA_ISR;
+      hi3c->State         = HAL_I3C_STATE_BUSY_RX;
 
       /*------------------------------------ I3C DMA channel for Control Data ----------------------------------------*/
       /* Set the I3C DMA transfer complete callback */
@@ -4230,6 +4617,378 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_Receive_DMA(I3C_HandleTypeDef   *hi3c,
     }
   }
 
+  return status;
+}
+#endif /* HAL_DMA_MODULE_ENABLED */
+
+/**
+  * @brief  Controller multiple Direct CCC Command, I3C private or I2C transfer in interrupt mode.
+  * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
+  * @note   The Tx FIFO threshold @ref HAL_I3C_TXFIFO_THRESHOLD_4_4 is not allowed when the transfer descriptor contains
+  *         multiple transmission frames.
+  * @note   This function must be called to transfer read/write I3C or I2C private data or a direct read/write CCC.
+  * @note   The TxBuf.Size must be equal to the sum of all TxBuf.Size exist in the descriptor.
+  * @note   The RxBuf.Size must be equal to the sum of all RxBuf.Size exist in the descriptor.
+  * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
+  *                            for the specified I3C.
+  * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmit and receive
+  *                            buffers (control buffer, data buffers and status buffer).
+  *                            This value contain transfer data after called @ref HAL_I3C_AddDescToFrame().
+  * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
+  */
+HAL_StatusTypeDef HAL_I3C_Ctrl_MultipleTransfer_IT(I3C_HandleTypeDef   *hi3c,
+                                                   I3C_XferTypeDef     *pXferData)
+{
+  HAL_I3C_StateTypeDef handle_state;
+  HAL_StatusTypeDef status = HAL_OK;
+
+  /* check on the handle */
+  if (hi3c == NULL)
+  {
+    status = HAL_ERROR;
+  }
+  else
+  {
+    /* Check the instance and the mode parameters */
+    assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
+    assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    /* Get I3C handle state */
+    handle_state = hi3c->State;
+
+    /* Check on user parameters */
+    if ((pXferData == NULL)                                               ||
+        ((pXferData->RxBuf.pBuffer == NULL) && (hi3c->RxXferCount != 0U)) ||
+        ((pXferData->TxBuf.pBuffer == NULL) && (hi3c->TxXferCount != 0U)))
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
+      status = HAL_ERROR;
+    }
+    /* check on the Mode */
+    else if (hi3c->Mode != HAL_I3C_MODE_CONTROLLER)
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+      status = HAL_ERROR;
+    }
+    /* check on the State */
+    else if ((handle_state != HAL_I3C_STATE_READY) && (handle_state != HAL_I3C_STATE_LISTEN))
+    {
+      status = HAL_BUSY;
+    }
+    else
+    {
+      /* Set handle transfer parameters */
+      hi3c->ErrorCode     = HAL_I3C_ERROR_NONE;
+      if (handle_state == HAL_I3C_STATE_LISTEN)
+      {
+        hi3c->XferISR     = I3C_Ctrl_Multiple_Xfer_Listen_Event_ISR;
+      }
+      else
+      {
+        hi3c->XferISR     = I3C_Ctrl_Multiple_Xfer_ISR;
+      }
+      hi3c->pXferData     = pXferData;
+      hi3c->TxXferCount   = hi3c->pXferData->TxBuf.Size;
+      hi3c->RxXferCount   = hi3c->pXferData->RxBuf.Size;
+      hi3c->State         = HAL_I3C_STATE_BUSY_TX_RX;
+
+      /* Check on the Tx threshold to know the Tx treatment process : byte or word */
+      if (LL_I3C_GetTxFIFOThreshold(hi3c->Instance) == LL_I3C_TXFIFO_THRESHOLD_1_4)
+      {
+        /* Set byte treatment function pointer */
+        hi3c->ptrTxFunc = &I3C_TransmitByteTreatment;
+      }
+      else
+      {
+        /* Set word treatment function pointer */
+        hi3c->ptrTxFunc = &I3C_TransmitWordTreatment;
+      }
+
+      /* Check on the Rx threshold to know the Rx treatment process : byte or word */
+      if (LL_I3C_GetRxFIFOThreshold(hi3c->Instance) == LL_I3C_RXFIFO_THRESHOLD_1_4)
+      {
+        /* Set byte treatment function pointer */
+        hi3c->ptrRxFunc = &I3C_ReceiveByteTreatment;
+      }
+      else
+      {
+        /* Set word treatment function pointer */
+        hi3c->ptrRxFunc = &I3C_ReceiveWordTreatment;
+      }
+
+      /* Note : The I3C interrupts must be enabled after unlocking current process to avoid the risk
+      of I3C interrupt handle execution before current process unlock */
+
+      /* Enable Tx and Rx process interrupts */
+      I3C_Enable_IRQ(hi3c, (I3C_XFER_CONTROLLER_TX_IT | I3C_XFER_CONTROLLER_RX_IT));
+
+      /* Initiate a Start condition */
+      LL_I3C_RequestTransfer(hi3c->Instance);
+    }
+  }
+  return status;
+}
+
+#if defined(HAL_DMA_MODULE_ENABLED)
+/**
+  * @brief  Controller multiple Direct CCC Command, I3C private or I2C transfer in DMA mode.
+  * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
+  * @note   The Tx FIFO threshold @ref HAL_I3C_TXFIFO_THRESHOLD_4_4 is not allowed when the transfer descriptor contains
+  *         multiple transmission frames.
+  * @note   The TxBuf.Size must be equal to the sum of all TxBuf.Size exist in the descriptor.
+  * @note   The RxBuf.Size must be equal to the sum of all RxBuf.Size exist in the descriptor.
+  * @note   This function must be called to transfer read/write private data or a direct read/write CCC command.
+  * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
+  *                            for the specified I3C.
+  * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmit and receive
+  *                            buffers(control buffer, data buffer and status buffer).
+  *                            This value contain transfer data after called @ref HAL_I3C_AddDescToFrame().
+  * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
+  */
+HAL_StatusTypeDef HAL_I3C_Ctrl_MultipleTransfer_DMA(I3C_HandleTypeDef   *hi3c, I3C_XferTypeDef     *pXferData)
+{
+  HAL_StatusTypeDef control_dma_status;
+  HAL_StatusTypeDef tx_dma_status = HAL_OK;
+  HAL_StatusTypeDef rx_dma_status = HAL_OK;
+  HAL_I3C_StateTypeDef handle_state;
+  HAL_StatusTypeDef status = HAL_OK;
+  uint32_t size_align_word;
+
+  /* check on the handle */
+  if (hi3c == NULL)
+  {
+    status = HAL_ERROR;
+  }
+  else
+  {
+    /* Check the instance and the mode parameters */
+    assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
+    assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    /* Get I3C handle state */
+    handle_state = hi3c->State;
+
+    /* Check on user parameters */
+    if ((pXferData == NULL)                                               ||
+        ((pXferData->RxBuf.pBuffer == NULL) && (hi3c->RxXferCount != 0U)) ||
+        ((pXferData->TxBuf.pBuffer == NULL) && (hi3c->TxXferCount != 0U)))
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
+      status = HAL_ERROR;
+    }
+    /* Check on hdmatx, hdmarx and hdmacr handle */
+    else if ((hi3c->hdmatx == NULL) || (hi3c->hdmacr == NULL) || (hi3c->hdmarx == NULL))
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_DMA_PARAM;
+      status = HAL_ERROR;
+    }
+    /* check on the Mode */
+    else if (hi3c->Mode != HAL_I3C_MODE_CONTROLLER)
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+      status = HAL_ERROR;
+    }
+    /* check on the State */
+    else if ((handle_state != HAL_I3C_STATE_READY) && (handle_state != HAL_I3C_STATE_LISTEN))
+    {
+      status = HAL_BUSY;
+    }
+    else
+    {
+      /* Set handle transfer parameters */
+      hi3c->ErrorCode     = HAL_I3C_ERROR_NONE;
+      hi3c->XferISR       = I3C_Ctrl_Multiple_Xfer_DMA_ISR;
+      hi3c->pXferData     = pXferData;
+      hi3c->RxXferCount   = hi3c->pXferData->RxBuf.Size;
+      hi3c->TxXferCount   = hi3c->pXferData->TxBuf.Size;
+      hi3c->State         = HAL_I3C_STATE_BUSY_TX_RX;
+
+      /*------------------------------------ I3C DMA channel for Control Data -------------------------------------*/
+      /* Set the I3C DMA transfer complete callback */
+      hi3c->hdmacr->XferCpltCallback = I3C_DMAControlTransmitCplt;
+
+      /* Set the DMA error callback */
+      hi3c->hdmacr->XferErrorCallback = I3C_DMAError;
+
+      /* Set the unused DMA callbacks to NULL */
+      hi3c->hdmacr->XferHalfCpltCallback = NULL;
+      hi3c->hdmacr->XferAbortCallback    = NULL;
+
+      /* assert that DMA source and destination width are configured in word */
+      assert_param(IS_I3C_DMASOURCEWORD_VALUE(hi3c->hdmacr->Init.SrcDataWidth));
+      assert_param(IS_I3C_DMADESTINATIONWORD_VALUE(hi3c->hdmacr->Init.DestDataWidth));
+
+      /* Enable the control data DMA channel */
+      control_dma_status = HAL_DMA_Start_IT(hi3c->hdmacr, (uint32_t)hi3c->pXferData->CtrlBuf.pBuffer,
+                                            (uint32_t)&hi3c->Instance->CR, (hi3c->ControlXferCount * 4U));
+
+      /*------------------------------------ I3C DMA channel for the Rx Data --------------------------------*/
+      /* Check if Rx counter different from zero */
+      if (hi3c->RxXferCount != 0U)
+      {
+        /* Set the I3C DMA transfer complete callback */
+        hi3c->hdmarx->XferCpltCallback = I3C_DMADataReceiveCplt;
+
+        /* Set the DMA error callback */
+        hi3c->hdmarx->XferErrorCallback = I3C_DMAError;
+
+        /* Set the unused DMA callbacks to NULL */
+        hi3c->hdmarx->XferHalfCpltCallback = NULL;
+        hi3c->hdmarx->XferAbortCallback    = NULL;
+
+        /* Check on the Rx threshold to know the Rx treatment process : byte or word */
+        if (LL_I3C_GetRxFIFOThreshold(hi3c->Instance) == LL_I3C_RXFIFO_THRESHOLD_1_4)
+        {
+          /* assert that DMA source and destination width are configured in byte */
+          assert_param(IS_I3C_DMASOURCEBYTE_VALUE(hi3c->hdmarx->Init.SrcDataWidth));
+          assert_param(IS_I3C_DMADESTINATIONBYTE_VALUE(hi3c->hdmarx->Init.DestDataWidth));
+
+          /* Enable the Rx data DMA channel */
+          rx_dma_status = HAL_DMA_Start_IT(hi3c->hdmarx, (uint32_t)&hi3c->Instance->RDR,
+                                           (uint32_t)hi3c->pXferData->RxBuf.pBuffer, hi3c->pXferData->RxBuf.Size);
+        }
+        else
+        {
+          /* assert that DMA source and destination width are configured in word */
+          assert_param(IS_I3C_DMASOURCEWORD_VALUE(hi3c->hdmarx->Init.SrcDataWidth));
+          assert_param(IS_I3C_DMADESTINATIONWORD_VALUE(hi3c->hdmarx->Init.DestDataWidth));
+
+          /* Check to align data size in words */
+          if ((hi3c->pXferData->RxBuf.Size % 4U) == 0U)
+          {
+            /* Keep the same size */
+            size_align_word = hi3c->pXferData->RxBuf.Size;
+          }
+          else
+          {
+            /* Modify size to be multiple of 4 */
+            size_align_word = ((hi3c->pXferData->RxBuf.Size + 4U) - (hi3c->pXferData->RxBuf.Size % 4U));
+          }
+
+          /* Enable the Rx data DMA channel */
+          rx_dma_status = HAL_DMA_Start_IT(hi3c->hdmarx, (uint32_t)&hi3c->Instance->RDWR,
+                                           (uint32_t)hi3c->pXferData->RxBuf.pBuffer, size_align_word);
+        }
+      }
+
+      /*------------------------------------ I3C DMA channel for the Tx Data --------------------------------*/
+      /* Check if Tx counter different from zero */
+      if (hi3c->TxXferCount != 0U)
+      {
+        /* Set the I3C DMA transfer complete callback */
+        hi3c->hdmatx->XferCpltCallback = I3C_DMADataTransmitCplt;
+
+        /* Set the DMA error callback */
+        hi3c->hdmatx->XferErrorCallback = I3C_DMAError;
+
+        /* Set the unused DMA callbacks to NULL */
+        hi3c->hdmatx->XferHalfCpltCallback = NULL;
+        hi3c->hdmatx->XferAbortCallback    = NULL;
+
+        /* Check on the Tx threshold to know the Tx treatment process : byte or word */
+        if (LL_I3C_GetTxFIFOThreshold(hi3c->Instance) == LL_I3C_TXFIFO_THRESHOLD_1_4)
+        {
+          /* assert that DMA source and destination width are configured in byte */
+          assert_param(IS_I3C_DMASOURCEBYTE_VALUE(hi3c->hdmatx->Init.SrcDataWidth));
+          assert_param(IS_I3C_DMADESTINATIONBYTE_VALUE(hi3c->hdmatx->Init.DestDataWidth));
+
+          /* Enable the Tx data DMA channel */
+          tx_dma_status = HAL_DMA_Start_IT(hi3c->hdmatx, (uint32_t)hi3c->pXferData->TxBuf.pBuffer,
+                                           (uint32_t)&hi3c->Instance->TDR, hi3c->pXferData->TxBuf.Size);
+        }
+        else
+        {
+          /* assert that DMA source and destination width are configured in word */
+          assert_param(IS_I3C_DMASOURCEWORD_VALUE(hi3c->hdmatx->Init.SrcDataWidth));
+          assert_param(IS_I3C_DMADESTINATIONWORD_VALUE(hi3c->hdmatx->Init.DestDataWidth));
+
+          /* Check to align data size in words */
+          if ((hi3c->pXferData->TxBuf.Size % 4U) == 0U)
+          {
+            /* Keep the same size */
+            size_align_word = hi3c->pXferData->TxBuf.Size;
+          }
+          else
+          {
+            /* Modify size to be multiple of 4 */
+            size_align_word = ((hi3c->pXferData->TxBuf.Size + 4U) - (hi3c->pXferData->TxBuf.Size % 4U));
+          }
+
+          /* Enable the Tx data DMA channel */
+          tx_dma_status = HAL_DMA_Start_IT(hi3c->hdmatx, (uint32_t)hi3c->pXferData->TxBuf.pBuffer,
+                                           (uint32_t)&hi3c->Instance->TDWR, size_align_word);
+        }
+      }
+
+      /* Check if DMA process is well started */
+      if ((control_dma_status == HAL_OK) && (tx_dma_status == HAL_OK) && (rx_dma_status == HAL_OK))
+      {
+        /* Note : The I3C interrupts must be enabled after unlocking current process to avoid the risk
+        of I3C interrupt handle execution before current process unlock */
+
+        /* Enable Tx process interrupts */
+        I3C_Enable_IRQ(hi3c, I3C_XFER_DMA);
+
+        /* Update the number of remaining data bytes */
+        hi3c->ControlXferCount = 0U;
+
+        /* Enable control DMA Request */
+        LL_I3C_EnableDMAReq_Control(hi3c->Instance);
+
+        /* Check if Rx counter different from zero */
+        if (hi3c->RxXferCount != 0U)
+        {
+          /* Update the number of remaining data bytes */
+          hi3c->RxXferCount = 0U;
+
+          /* Enable Rx data DMA Request */
+          LL_I3C_EnableDMAReq_RX(hi3c->Instance);
+        }
+
+        /* Check if Tx counter different from zero */
+        if (hi3c->TxXferCount != 0U)
+        {
+          /* Update the number of remaining data bytes */
+          hi3c->TxXferCount = 0U;
+
+          /* Enable Tx data DMA Request */
+          LL_I3C_EnableDMAReq_TX(hi3c->Instance);
+        }
+
+        /* Initiate a Start condition */
+        LL_I3C_RequestTransfer(hi3c->Instance);
+      }
+      else
+      {
+        /* Set callback to NULL if DMA started */
+        if (HAL_DMA_Abort(hi3c->hdmacr) == HAL_OK)
+        {
+          hi3c->hdmacr->XferCpltCallback = NULL;
+          hi3c->hdmacr->XferErrorCallback = NULL;
+        }
+
+        /* Set callback to NULL if DMA started */
+        if (HAL_DMA_Abort(hi3c->hdmatx) == HAL_OK)
+        {
+          hi3c->hdmatx->XferCpltCallback = NULL;
+          hi3c->hdmatx->XferErrorCallback = NULL;
+        }
+
+        /* Set callback to NULL if DMA started */
+        if (HAL_DMA_Abort(hi3c->hdmarx) == HAL_OK)
+        {
+          hi3c->hdmarx->XferCpltCallback = NULL;
+          hi3c->hdmarx->XferErrorCallback = NULL;
+        }
+
+        hi3c->ErrorCode = HAL_I3C_ERROR_DMA;
+        status = HAL_ERROR;
+
+        /* Update handle state parameter */
+        I3C_StateUpdate(hi3c);
+      }
+    }
+  }
   return status;
 }
 #endif /* HAL_DMA_MODULE_ENABLED */
@@ -4511,6 +5270,191 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_SetDynAddr(I3C_HandleTypeDef *hi3c, uint8_t devAd
 
   return status;
 }
+
+/**
+  * @brief  Check if I3C target device is ready for communication.
+  * @param  hi3c       : [IN] Pointer to a I3C_HandleTypeDef structure that contains
+  *                           the configuration information for the specified I3C.
+  * @param  devAddress : [IN] Value of the device dynamic address.
+  * @param  trials     : [IN] Number of trials
+  * @param  timeout    : [IN] Timeout duration
+  * @retval HAL Status :      Value from HAL_StatusTypeDef enumeration.
+  */
+HAL_StatusTypeDef HAL_I3C_Ctrl_IsDeviceI3C_Ready(I3C_HandleTypeDef *hi3c,
+                                                 uint8_t            devAddress,
+                                                 uint32_t           trials,
+                                                 uint32_t           timeout)
+{
+  I3C_DeviceTypeDef device;
+  HAL_StatusTypeDef status;
+
+  /* check on the handle */
+  if (hi3c == NULL)
+  {
+    status = HAL_ERROR;
+  }
+  else
+  {
+    /* Check the instance and the mode parameters */
+    assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
+    assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    /* Initiate a device address */
+    device.Address = devAddress;
+
+    /* Initiate a message type */
+    device.MessageType = LL_I3C_CONTROLLER_MTYPE_PRIVATE;
+
+    /* Check if the device is ready*/
+    status = I3C_Ctrl_IsDevice_Ready(hi3c, &device, trials, timeout);
+  }
+
+  return status;
+}
+
+/**
+  * @brief  Check if I2C target device is ready for communication.
+  * @param  hi3c       : [IN] Pointer to a I3C_HandleTypeDef structure that contains
+  *                           the configuration information for the specified I3C.
+  * @param  devAddress : [IN] Value of the device dynamic address.
+  * @param  trials     : [IN] Number of trials
+  * @param  timeout    : [IN] Timeout duration
+  * @retval HAL Status :      Value from HAL_StatusTypeDef enumeration.
+  */
+HAL_StatusTypeDef HAL_I3C_Ctrl_IsDeviceI2C_Ready(I3C_HandleTypeDef *hi3c,
+                                                 uint8_t            devAddress,
+                                                 uint32_t           trials,
+                                                 uint32_t           timeout)
+{
+  I3C_DeviceTypeDef device;
+  HAL_StatusTypeDef status;
+
+  /* check on the handle */
+  if (hi3c == NULL)
+  {
+    status = HAL_ERROR;
+  }
+  else
+  {
+    /* Check the instance and the mode parameters */
+    assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
+    assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    /* Initiate a device address */
+    device.Address = devAddress;
+
+    /* Initiate a message type */
+    device.MessageType = LL_I3C_CONTROLLER_MTYPE_LEGACY_I2C;
+
+    /* Check if the device is ready*/
+    status = I3C_Ctrl_IsDevice_Ready(hi3c, &device, trials, timeout);
+  }
+
+  return status;
+}
+
+/**
+  * @brief Controller generates arbitration (message header {S/Sr + 0x7E addr + W}) in polling mode.
+  * @param  hi3c       : [IN] Pointer to an I3C_HandleTypeDef structure that contains
+  *                           the configuration information for the specified I3C.
+  * @param  timeout    : [IN] Timeout duration
+  * @retval HAL Status :      Value from HAL_StatusTypeDef enumeration.
+  */
+HAL_StatusTypeDef HAL_I3C_Ctrl_GenerateArbitration(I3C_HandleTypeDef *hi3c, uint32_t timeout)
+{
+  HAL_StatusTypeDef status = HAL_OK;
+  HAL_I3C_StateTypeDef handle_state;
+  __IO uint32_t exit_condition;
+  uint32_t tickstart;
+
+  /* check on the handle */
+  if (hi3c == NULL)
+  {
+    status = HAL_ERROR;
+  }
+  else
+  {
+    /* Check the instance and the mode parameters */
+    assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
+    assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    /* Get I3C handle state */
+    handle_state = hi3c->State;
+
+    /* check on the Mode */
+    if (hi3c->Mode != HAL_I3C_MODE_CONTROLLER)
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+      status = HAL_ERROR;
+    }
+    /* check on the State */
+    else if ((handle_state != HAL_I3C_STATE_READY) && (handle_state != HAL_I3C_STATE_LISTEN))
+    {
+      status = HAL_BUSY;
+    }
+    else
+    {
+      hi3c->State = HAL_I3C_STATE_BUSY;
+
+      /* Disable exit pattern */
+      LL_I3C_DisableExitPattern(hi3c->Instance);
+      /* Disable reset pattern */
+      LL_I3C_DisableResetPattern(hi3c->Instance);
+
+      /* Write message control register */
+      WRITE_REG(hi3c->Instance->CR, LL_I3C_CONTROLLER_MTYPE_HEADER | LL_I3C_GENERATE_STOP);
+
+      /* Calculate exit_condition value based on Frame complete and error flags */
+      exit_condition = (READ_REG(hi3c->Instance->EVR) & (I3C_EVR_FCF | I3C_EVR_ERRF));
+
+      tickstart = HAL_GetTick();
+
+      while (exit_condition == 0U)
+      {
+        if (timeout != HAL_MAX_DELAY)
+        {
+          if (((HAL_GetTick() - tickstart) > timeout) || (timeout == 0U))
+          {
+            /* Update I3C error code */
+            hi3c->ErrorCode |= HAL_I3C_ERROR_TIMEOUT;
+            status = HAL_TIMEOUT;
+
+            break;
+          }
+        }
+        /* Calculate exit_condition value based on Frame complete and error flags */
+        exit_condition = (READ_REG(hi3c->Instance->EVR) & (I3C_EVR_FCF | I3C_EVR_ERRF));
+      }
+
+      if (status == HAL_OK)
+      {
+        /* Check if the FCF flag has been set */
+        if (__HAL_I3C_GET_FLAG(hi3c, I3C_EVR_FCF) == SET)
+        {
+          /* Clear frame complete flag */
+          LL_I3C_ClearFlag_FC(hi3c->Instance);
+        }
+        else
+        {
+          /* Clear error flag */
+          LL_I3C_ClearFlag_ERR(hi3c->Instance);
+
+          /* Update handle error code parameter */
+          I3C_GetErrorSources(hi3c);
+
+          /* Update returned status value */
+          status = HAL_ERROR;
+        }
+      }
+
+      /* At the end of Rx process update state to Previous state */
+      I3C_StateUpdate(hi3c);
+    }
+  }
+
+  return status;
+}
+
 /**
   * @}
   */
@@ -4545,14 +5489,12 @@ HAL_StatusTypeDef HAL_I3C_Ctrl_SetDynAddr(I3C_HandleTypeDef *hi3c, uint8_t devAd
 
 /**
   * @brief  Target transmit private data in polling mode.
-  * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
   * @note   Target FIFO preload data is forced within this API for timing purpose.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmission buffers
-  *                            information (Pointer to the Tx buffer (pTxBuffer) and size of data
-  *                            to transmit in bytes (TxBufferSize)).
-  *                            This value contain transfer data after called @ref HAL_I3C_AddDescToFrame().
+  *                            information (Pointer to the Tx buffer (TxBuf.pBuffer) and size of data
+  *                            to transmit in bytes (TxBuf.Size)).
   * @param  timeout    : [IN]  Timeout duration in millisecond.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
@@ -4561,6 +5503,7 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Transmit(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef 
   uint32_t tickstart;
   HAL_StatusTypeDef status = HAL_OK;
   HAL_I3C_StateTypeDef handle_state;
+  uint32_t it_source;
 
   /* check on the handle */
   if (hi3c == NULL)
@@ -4572,6 +5515,8 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Transmit(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef 
     /* Check the instance and the mode parameters */
     assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
     assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    it_source = READ_REG(hi3c->Instance->IER);
 
     /* Get I3C handle state */
     handle_state = hi3c->State;
@@ -4592,6 +5537,13 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Transmit(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef 
     else if ((handle_state != HAL_I3C_STATE_READY) && (handle_state != HAL_I3C_STATE_LISTEN))
     {
       status = HAL_BUSY;
+    }
+    /* check if DEF or GRP CCC notifications are enabled */
+    else if ((I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_DEFIE) != RESET) ||
+             (I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_GRPIE) != RESET))
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+      status = HAL_ERROR;
     }
     /* Verify the dynamic address validity */
     else if (LL_I3C_IsEnabledOwnDynAddress(hi3c->Instance) != 1U)
@@ -4681,19 +5633,18 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Transmit(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef 
 
 /**
   * @brief  Target transmit private data in interrupt mode.
-  * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmission buffers
-  *                            information (Pointer to the Tx buffer (pTxBuffer) and size of data
-  *                            to transmit in bytes (TxBufferSize)).
-  *                            This value contain transfer data after called @ref HAL_I3C_AddDescToFrame().
+  *                            information (Pointer to the Tx buffer (TxBuf.pBuffer) and size of data
+  *                            to transmit in bytes (TxBuf.Size)).
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
 HAL_StatusTypeDef HAL_I3C_Tgt_Transmit_IT(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef *pXferData)
 {
   HAL_I3C_StateTypeDef handle_state;
   HAL_StatusTypeDef status = HAL_OK;
+  uint32_t it_source;
 
   /* check on the handle */
   if (hi3c == NULL)
@@ -4705,6 +5656,8 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Transmit_IT(I3C_HandleTypeDef *hi3c, I3C_XferTypeD
     /* Check the instance and the mode parameters */
     assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
     assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    it_source = READ_REG(hi3c->Instance->IER);
 
     /* Get I3C handle state */
     handle_state = hi3c->State;
@@ -4725,6 +5678,13 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Transmit_IT(I3C_HandleTypeDef *hi3c, I3C_XferTypeD
     else if ((handle_state != HAL_I3C_STATE_READY) && (handle_state != HAL_I3C_STATE_LISTEN))
     {
       status = HAL_BUSY;
+    }
+    /* check if DEF and GRP CCC notifications are enabled */
+    else if ((I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_DEFIE) != RESET) ||
+             (I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_GRPIE) != RESET))
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+      status = HAL_ERROR;
     }
     /* Verify the dynamic address validity */
     else if (LL_I3C_IsEnabledOwnDynAddress(hi3c->Instance) != 1U)
@@ -4771,13 +5731,11 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Transmit_IT(I3C_HandleTypeDef *hi3c, I3C_XferTypeD
 #if defined(HAL_DMA_MODULE_ENABLED)
 /**
   * @brief  Target transmit private data in DMA mode.
-  * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required transmission buffers
-  *                            information (Pointer to the Tx buffer (pTxBuffer) and size of data
-  *                            to transmit in bytes (TxBufferSize)).
-  *                            This value contain transfer data after called @ref HAL_I3C_AddDescToFrame().
+  *                            information (Pointer to the Tx buffer (TxBuf.pBuffer) and size of data
+  *                            to transmit in bytes (TxBuf.Size)).
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
 HAL_StatusTypeDef HAL_I3C_Tgt_Transmit_DMA(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef *pXferData)
@@ -4786,6 +5744,7 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Transmit_DMA(I3C_HandleTypeDef *hi3c, I3C_XferType
   HAL_I3C_StateTypeDef handle_state;
   HAL_StatusTypeDef status = HAL_OK;
   uint32_t size_align_word;
+  uint32_t it_source;
 
   /* check on the handle */
   if (hi3c == NULL)
@@ -4797,6 +5756,8 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Transmit_DMA(I3C_HandleTypeDef *hi3c, I3C_XferType
     /* Check the instance and the mode parameters */
     assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
     assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    it_source = READ_REG(hi3c->Instance->IER);
 
     /* Get I3C handle state */
     handle_state = hi3c->State;
@@ -4823,6 +5784,13 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Transmit_DMA(I3C_HandleTypeDef *hi3c, I3C_XferType
     else if ((handle_state != HAL_I3C_STATE_READY) && (handle_state != HAL_I3C_STATE_LISTEN))
     {
       status = HAL_BUSY;
+    }
+    /* check if DEF and GRP CCC notifications are enabled */
+    else if ((I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_DEFIE) != RESET) ||
+             (I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_GRPIE) != RESET))
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+      status = HAL_ERROR;
     }
     /* Verify the dynamic address validity */
     else if (LL_I3C_IsEnabledOwnDynAddress(hi3c->Instance) != 1U)
@@ -4923,13 +5891,11 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Transmit_DMA(I3C_HandleTypeDef *hi3c, I3C_XferType
 
 /**
   * @brief  Target receive private data in polling mode.
-  * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required reception buffers
-  *                            information (Pointer to the Rx buffer (pRxBuffer) and size of data
-  *                            to be received in bytes (RxBufferSize)).
-  *                            This value contain transfer data after called @ref HAL_I3C_AddDescToFrame().
+  *                            information (Pointer to the Rx buffer (RxBuf.pBuffer) and size of data
+  *                            to be received in bytes (RxBuf.Size)).
   * @param  timeout    : [IN]  Timeout duration in millisecond.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
@@ -4938,6 +5904,7 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Receive(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef *
   uint32_t tickstart;
   HAL_StatusTypeDef status = HAL_OK;
   HAL_I3C_StateTypeDef handle_state;
+  uint32_t it_source;
 
   /* check on the handle */
   if (hi3c == NULL)
@@ -4949,6 +5916,8 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Receive(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef *
     /* Check the instance and the mode parameters */
     assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
     assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    it_source = READ_REG(hi3c->Instance->IER);
 
     /* Get I3C handle state */
     handle_state = hi3c->State;
@@ -4969,6 +5938,13 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Receive(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef *
     else if ((handle_state != HAL_I3C_STATE_READY) && (handle_state != HAL_I3C_STATE_LISTEN))
     {
       status = HAL_BUSY;
+    }
+    /* check if DEF and GRP CCC notifications are enabled */
+    else if ((I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_DEFIE) != RESET) ||
+             (I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_GRPIE) != RESET))
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+      status = HAL_ERROR;
     }
     /* Verify the dynamic address validity */
     else if (LL_I3C_IsEnabledOwnDynAddress(hi3c->Instance) != 1U)
@@ -5057,19 +6033,18 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Receive(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef *
 
 /**
   * @brief  Target receive private data in interrupt mode.
-  * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required reception buffers
-  *                            information (Pointer to the Rx buffer (pRxBuffer) and size of data
-  *                            to be received in bytes (RxBufferSize)).
-  *                            This value contain transfer data after called @ref HAL_I3C_AddDescToFrame().
+  *                            information (Pointer to the Rx buffer (RxBuf.pBuffer) and size of data
+  *                            to be received in bytes (RxBuf.Size)).
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
 HAL_StatusTypeDef HAL_I3C_Tgt_Receive_IT(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef *pXferData)
 {
   HAL_I3C_StateTypeDef handle_state;
   HAL_StatusTypeDef status = HAL_OK;
+  uint32_t it_source;
 
   /* check on the handle */
   if (hi3c == NULL)
@@ -5081,6 +6056,8 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Receive_IT(I3C_HandleTypeDef *hi3c, I3C_XferTypeDe
     /* Check the instance and the mode parameters */
     assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
     assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    it_source = READ_REG(hi3c->Instance->IER);
 
     /* Get I3C handle state */
     handle_state = hi3c->State;
@@ -5101,6 +6078,13 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Receive_IT(I3C_HandleTypeDef *hi3c, I3C_XferTypeDe
     else if ((handle_state != HAL_I3C_STATE_READY) && (handle_state != HAL_I3C_STATE_LISTEN))
     {
       status = HAL_BUSY;
+    }
+    /* check if DEF and GRP CCC notifications are enabled */
+    else if ((I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_DEFIE) != RESET) ||
+             (I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_GRPIE) != RESET))
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+      status = HAL_ERROR;
     }
     /* Verify the dynamic address validity */
     else if (LL_I3C_IsEnabledOwnDynAddress(hi3c->Instance) != 1U)
@@ -5143,13 +6127,11 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Receive_IT(I3C_HandleTypeDef *hi3c, I3C_XferTypeDe
 #if defined(HAL_DMA_MODULE_ENABLED)
 /**
   * @brief  Target receive private data in DMA mode.
-  * @note   The function @ref HAL_I3C_AddDescToFrame() must be called before initiate a transfer.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
   * @param  pXferData  : [IN]  Pointer to an I3C_XferTypeDef structure that contains required reception buffers
-  *                            information (Pointer to the Rx buffer (pRxBuffer) and size of data
-  *                            to be received in bytes (RxBufferSize)).
-  *                            This value contain transfer data after called @ref HAL_I3C_AddDescToFrame().
+  *                            information (Pointer to the Rx buffer (RxBuf.pBuffer) and size of data
+  *                            to be received in bytes (RxBuf.Size)).
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
 HAL_StatusTypeDef HAL_I3C_Tgt_Receive_DMA(I3C_HandleTypeDef *hi3c, I3C_XferTypeDef *pXferData)
@@ -5158,6 +6140,7 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Receive_DMA(I3C_HandleTypeDef *hi3c, I3C_XferTypeD
   HAL_I3C_StateTypeDef handle_state;
   HAL_StatusTypeDef status = HAL_OK;
   uint32_t size_align_word;
+  uint32_t it_source;
 
   /* check on the handle */
   if (hi3c == NULL)
@@ -5169,6 +6152,8 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Receive_DMA(I3C_HandleTypeDef *hi3c, I3C_XferTypeD
     /* Check the instance and the mode parameters */
     assert_param(IS_I3C_ALL_INSTANCE(hi3c->Instance));
     assert_param(IS_I3C_MODE(hi3c->Mode));
+
+    it_source = READ_REG(hi3c->Instance->IER);
 
     /* Get I3C handle state */
     handle_state = hi3c->State;
@@ -5198,6 +6183,13 @@ HAL_StatusTypeDef HAL_I3C_Tgt_Receive_DMA(I3C_HandleTypeDef *hi3c, I3C_XferTypeD
     else if ((handle_state != HAL_I3C_STATE_READY) && (handle_state != HAL_I3C_STATE_LISTEN))
     {
       status = HAL_BUSY;
+    }
+    /* check if DEF and GRP CCC notifications are enabled */
+    else if ((I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_DEFIE) != RESET) ||
+             (I3C_CHECK_IT_SOURCE(it_source, HAL_I3C_IT_GRPIE) != RESET))
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+      status = HAL_ERROR;
     }
     /* Verify the dynamic address validity */
     else if (LL_I3C_IsEnabledOwnDynAddress(hi3c->Instance) != 1U)
@@ -5688,7 +6680,7 @@ HAL_StatusTypeDef HAL_I3C_Tgt_IBIReq(I3C_HandleTypeDef *hi3c, const uint8_t *pPa
     else
     {
       /* Verify if IBI request feature is enabled*/
-      if ((LL_I3C_IsEnabledIBI(hi3c->Instance) != 1U))
+      if (LL_I3C_IsEnabledIBI(hi3c->Instance) != 1U)
       {
         hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
         status = HAL_ERROR;
@@ -5884,6 +6876,7 @@ HAL_StatusTypeDef HAL_I3C_Tgt_IBIReq_IT(I3C_HandleTypeDef *hi3c, const uint8_t *
          (+) Call the function HAL_I3C_GetState() to get the I3C handle state.
          (+) Call the function HAL_I3C_GetMode() to get the I3C handle mode.
          (+) Call the function HAL_I3C_GetError() to get the error code.
+         (+) Call the function HAL_I3C_Get_ENTDAA_Payload_Info() to get BCR, DCR and PID information after ENTDAA.
 
 @endverbatim
   * @{
@@ -6004,7 +6997,7 @@ uint32_t HAL_I3C_GetError(const I3C_HandleTypeDef *hi3c)
   *                         It can be a combination of value of @ref HAL_I3C_Notification_ID_definition.
   * @param  pCCCInfo : [IN/OUT] Pointer to an I3C_CCCInfoTypeDef structure that contains the CCC information
   *                             updated after CCC event.
-  * @retval None
+  * @retval HAL Status : Value from HAL_StatusTypeDef enumeration.
   */
 HAL_StatusTypeDef HAL_I3C_GetCCCInfo(I3C_HandleTypeDef *hi3c,
                                      uint32_t notifyId,
@@ -6092,6 +7085,73 @@ HAL_StatusTypeDef HAL_I3C_GetCCCInfo(I3C_HandleTypeDef *hi3c,
 
   return status;
 }
+
+/**
+  * @brief  Get BCR, DCR and PID information after ENTDAA.
+  * @param  hi3c     : [IN] Pointer to an I3C_HandleTypeDef structure that contains the configuration information
+  *                         for the specified I3C.
+  * @param  ENTDAA_payload  :[IN] Payload received after ENTDAA
+  * @param  pENTDAA_payload :[OUT] Pointer to an I3C_ENTDAAPayloadTypeDef structure that contains the BCR, DCR and PID
+  *                          information.
+  * @retval HAL Status : Value from HAL_StatusTypeDef enumeration.
+  */
+HAL_StatusTypeDef HAL_I3C_Get_ENTDAA_Payload_Info(I3C_HandleTypeDef *hi3c,
+                                                  uint64_t ENTDAA_payload,
+                                                  I3C_ENTDAAPayloadTypeDef *pENTDAA_payload)
+{
+  HAL_StatusTypeDef status = HAL_OK;
+  uint32_t BCR;
+  uint64_t PID;
+
+  /* check on the handle */
+  if (hi3c == NULL)
+  {
+    status = HAL_ERROR;
+  }
+  else
+  {
+    /* Check on user parameters */
+    if (pENTDAA_payload == NULL)
+    {
+      /* Update handle error code parameter */
+      hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
+      status = HAL_ERROR;
+    }
+    else
+    {
+      /* Get Bus Characterics */
+      BCR = __HAL_I3C_GET_BCR(ENTDAA_payload);
+
+      /* Retrieve BCR information */
+      pENTDAA_payload->BCR.IBIPayload = __HAL_I3C_GET_IBI_PAYLOAD(BCR);
+      pENTDAA_payload->BCR.IBIRequestCapable = __HAL_I3C_GET_IBI_CAPABLE(BCR);
+      pENTDAA_payload->BCR.DeviceRole = __HAL_I3C_GET_CR_CAPABLE(BCR);
+      pENTDAA_payload->BCR.AdvancedCapabilities = I3C_GET_ADVANCED_CAPABLE(BCR);
+      pENTDAA_payload->BCR.OfflineCapable = I3C_GET_OFFLINE_CAPABLE(BCR);
+      pENTDAA_payload->BCR.VirtualTargetSupport = I3C_GET_VIRTUAL_TGT(BCR);
+      pENTDAA_payload->BCR.MaxDataSpeedLimitation = I3C_GET_MAX_DATA_SPEED_LIMIT(BCR);
+
+      /* Get Device Characterics */
+      pENTDAA_payload->DCR = I3C_GET_DCR(ENTDAA_payload);
+
+      /* Get Provisioned ID */
+      PID = I3C_GET_PID(ENTDAA_payload);
+
+      /* Change PID from BigEndian to litlleEndian */
+      PID = (uint64_t)((((uint64_t)I3C_BIG_TO_LITTLE_ENDIAN((uint32_t) PID) << 32)   |
+                        ((uint64_t)I3C_BIG_TO_LITTLE_ENDIAN((uint32_t)(PID >> 32)))) >> 16);
+
+      /* Retrieve PID information*/
+      pENTDAA_payload->PID.MIPIMID = I3C_GET_MIPIMID(PID);
+      pENTDAA_payload->PID.IDTSEL = I3C_GET_IDTSEL(PID);
+      pENTDAA_payload->PID.PartID = I3C_GET_PART_ID(PID);
+      pENTDAA_payload->PID.MIPIID = I3C_GET_MIPIID(PID);
+    }
+  }
+
+  return status;
+}
+
 /**
   * @}
   */
@@ -6109,24 +7169,22 @@ HAL_StatusTypeDef HAL_I3C_GetCCCInfo(I3C_HandleTypeDef *hi3c,
   * @brief  Interrupt Sub-Routine which handles target received events.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   uint32_t tmpevent = 0U;
 
   /* I3C Rx FIFO not empty interrupt Check */
-  if ((I3C_CHECK_FLAG(itFlags, HAL_I3C_FLAG_RXFNEF) != RESET) &&
-      (I3C_CHECK_IT_SOURCE(itSources, HAL_I3C_IT_RXFNEIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, HAL_I3C_FLAG_RXFNEF) != RESET)
   {
     /* Call receive treatment function */
     hi3c->ptrRxFunc(hi3c);
   }
 
   /* I3C target complete controller-role hand-off procedure (direct GETACCR CCC) event management --------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_CRUPDF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_CRUPDIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_CRUPDF) != RESET)
   {
     /* Clear controller-role update flag */
     LL_I3C_ClearFlag_CRUPD(hi3c->Instance);
@@ -6136,7 +7194,7 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   }
 
   /* I3C target receive any direct GETxxx CCC event management -------------------------------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_GETF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_GETIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_GETF) != RESET)
   {
     /* Clear GETxxx CCC flag */
     LL_I3C_ClearFlag_GET(hi3c->Instance);
@@ -6146,7 +7204,7 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   }
 
   /* I3C target receive get status command (direct GETSTATUS CCC) event management -----------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_STAF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_STAIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_STAF) != RESET)
   {
     /* Clear GETSTATUS CCC flag */
     LL_I3C_ClearFlag_STA(hi3c->Instance);
@@ -6156,7 +7214,7 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   }
 
   /* I3C target receive a dynamic address update (ENTDAA/RSTDAA/SETNEWDA CCC) event management -----------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_DAUPDF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_DAUPDIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_DAUPDF) != RESET)
   {
     /* Clear dynamic address update flag */
     LL_I3C_ClearFlag_DAUPD(hi3c->Instance);
@@ -6166,8 +7224,7 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   }
 
   /* I3C target receive maximum write length update (direct SETMWL CCC) event management -----------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_MWLUPDF) != RESET) &&
-      (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_MWLUPDIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_MWLUPDF) != RESET)
   {
     /* Clear SETMWL CCC flag */
     LL_I3C_ClearFlag_MWLUPD(hi3c->Instance);
@@ -6177,8 +7234,7 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   }
 
   /* I3C target receive maximum read length update(direct SETMRL CCC) event management -------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_MRLUPDF) != RESET) &&
-      (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_MRLUPDIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_MRLUPDF) != RESET)
   {
     /* Clear SETMRL CCC flag */
     LL_I3C_ClearFlag_MRLUPD(hi3c->Instance);
@@ -6188,7 +7244,7 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   }
 
   /* I3C target detect reset pattern (broadcast or direct RSTACT CCC) event management -------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_RSTF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_RSTIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_RSTF) != RESET)
   {
     /* Clear reset pattern flag */
     LL_I3C_ClearFlag_RST(hi3c->Instance);
@@ -6198,7 +7254,7 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   }
 
   /* I3C target receive activity state update (direct or broadcast ENTASx) CCC event management ----------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_ASUPDF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_ASUPDIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_ASUPDF) != RESET)
   {
     /* Clear ENTASx CCC flag */
     LL_I3C_ClearFlag_ASUPD(hi3c->Instance);
@@ -6208,8 +7264,7 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   }
 
   /* I3C target receive a direct or broadcast ENEC/DISEC CCC event management ----------------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_INTUPDF) != RESET) &&
-      (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_INTUPDIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_INTUPDF) != RESET)
   {
     /* Clear ENEC/DISEC CCC flag */
     LL_I3C_ClearFlag_INTUPD(hi3c->Instance);
@@ -6219,7 +7274,7 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   }
 
   /* I3C target receive a broadcast DEFTGTS CCC event management -----------------------------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_DEFF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_DEFIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_DEFF) != RESET)
   {
     /* Clear DEFTGTS CCC flag */
     LL_I3C_ClearFlag_DEF(hi3c->Instance);
@@ -6229,7 +7284,7 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   }
 
   /* I3C target receive a group addressing (broadcast DEFGRPA CCC) event management ----------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_GRPF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_GRPIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_GRPF) != RESET)
   {
     /* Clear DEFGRPA CCC flag */
     LL_I3C_ClearFlag_GRP(hi3c->Instance);
@@ -6239,7 +7294,7 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   }
 
   /* I3C target wakeup event management ----------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_WKPF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_WKPIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_WKPF) != RESET)
   {
     /* Clear WKP flag */
     LL_I3C_ClearFlag_WKP(hi3c->Instance);
@@ -6269,14 +7324,13 @@ static HAL_StatusTypeDef I3C_Tgt_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uin
   * @brief  Interrupt Sub-Routine which handles Controller received events.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Ctrl_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Ctrl_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* I3C controller receive IBI event management ---------------------------------------------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_IBIF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_IBIIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_IBIF) != RESET)
   {
     /* Clear IBI request flag */
     LL_I3C_ClearFlag_IBI(hi3c->Instance);
@@ -6291,7 +7345,7 @@ static HAL_StatusTypeDef I3C_Ctrl_Event_ISR(struct __I3C_HandleTypeDef *hi3c, ui
   }
 
   /* I3C controller controller-role request event management ---------------------------------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_CRF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_CRIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_CRF) != RESET)
   {
     /* Clear controller-role request flag */
     LL_I3C_ClearFlag_CR(hi3c->Instance);
@@ -6306,7 +7360,7 @@ static HAL_StatusTypeDef I3C_Ctrl_Event_ISR(struct __I3C_HandleTypeDef *hi3c, ui
   }
 
   /* I3C controller hot-join event management ------------------------------------------------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_HJF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_HJIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_HJF) != RESET)
   {
     /* Clear hot-join flag */
     LL_I3C_ClearFlag_HJ(hi3c->Instance);
@@ -6330,14 +7384,13 @@ static HAL_StatusTypeDef I3C_Ctrl_Event_ISR(struct __I3C_HandleTypeDef *hi3c, ui
   * @brief  Interrupt Sub-Routine which handles target hot join event.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Tgt_HotJoin_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Tgt_HotJoin_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* I3C target receive a dynamic address update event management */
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_DAUPDF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_DAUPDIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_DAUPDF) != RESET)
   {
     /* Clear dynamic address update flag */
     LL_I3C_ClearFlag_DAUPD(hi3c->Instance);
@@ -6376,14 +7429,13 @@ static HAL_StatusTypeDef I3C_Tgt_HotJoin_ISR(struct __I3C_HandleTypeDef *hi3c, u
   * @brief  Interrupt Sub-Routine which handles target control role event.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Tgt_CtrlRole_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Tgt_CtrlRole_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* I3C target complete controller-role hand-off procedure (direct GETACCR CCC) event management -------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_CRUPDF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_CRUPDIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_CRUPDF) != RESET)
   {
     /* Clear controller-role update flag */
     LL_I3C_ClearFlag_CRUPD(hi3c->Instance);
@@ -6411,15 +7463,13 @@ static HAL_StatusTypeDef I3C_Tgt_CtrlRole_ISR(struct __I3C_HandleTypeDef *hi3c, 
   * @brief  Interrupt Sub-Routine which handles target IBI event.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Tgt_IBI_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Tgt_IBI_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* I3C target IBI end process event management ---------------------------------------------------------------------*/
-  if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_IBIENDF) != RESET) &&
-      (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_IBIENDIE) != RESET))
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_IBIENDF) != RESET)
   {
     /* Clear IBI end flag */
     LL_I3C_ClearFlag_IBIEND(hi3c->Instance);
@@ -6447,18 +7497,16 @@ static HAL_StatusTypeDef I3C_Tgt_IBI_ISR(struct __I3C_HandleTypeDef *hi3c, uint3
   * @brief  Interrupt Sub-Routine which handles target transmit data in Interrupt mode.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Tgt_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Tgt_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* Check that a Tx process is ongoing */
   if (hi3c->State == HAL_I3C_STATE_BUSY_TX)
   {
     /* I3C Tx FIFO not full interrupt Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_TXFNFF) != RESET) &&
-        (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_TXFNFIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_TXFNFF) != RESET)
     {
       if (hi3c->TxXferCount > 0U)
       {
@@ -6468,7 +7516,7 @@ static HAL_StatusTypeDef I3C_Tgt_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32
     }
 
     /* I3C target frame complete event Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_FCF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_FCIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
     {
       /* Clear frame complete flag */
       LL_I3C_ClearFlag_FC(hi3c->Instance);
@@ -6501,7 +7549,7 @@ static HAL_StatusTypeDef I3C_Tgt_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32
     }
 
     /* I3C target wakeup event management ----------------------------------*/
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_WKPF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_WKPIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_WKPF) != RESET)
     {
       /* Clear WKP flag */
       LL_I3C_ClearFlag_WKP(hi3c->Instance);
@@ -6523,18 +7571,16 @@ static HAL_StatusTypeDef I3C_Tgt_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32
   * @brief  Interrupt Sub-Routine which handles target receive data in Interrupt mode.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Tgt_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Tgt_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* Check that an Rx process is ongoing */
   if (hi3c->State == HAL_I3C_STATE_BUSY_RX)
   {
     /* I3C Rx FIFO not empty interrupt Check */
-    if ((I3C_CHECK_FLAG(itFlags, HAL_I3C_FLAG_RXFNEF) != RESET) &&
-        (I3C_CHECK_IT_SOURCE(itSources, HAL_I3C_IT_RXFNEIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, HAL_I3C_FLAG_RXFNEF) != RESET)
     {
       if (hi3c->RxXferCount > 0U)
       {
@@ -6544,7 +7590,7 @@ static HAL_StatusTypeDef I3C_Tgt_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32
     }
 
     /* I3C target frame complete event Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_FCF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_FCIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
     {
       /* Clear frame complete flag */
       LL_I3C_ClearFlag_FC(hi3c->Instance);
@@ -6577,7 +7623,7 @@ static HAL_StatusTypeDef I3C_Tgt_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32
     }
 
     /* I3C target wakeup event management ----------------------------------*/
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_WKPF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_WKPIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_WKPF) != RESET)
     {
       /* Clear WKP flag */
       LL_I3C_ClearFlag_WKP(hi3c->Instance);
@@ -6600,17 +7646,16 @@ static HAL_StatusTypeDef I3C_Tgt_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32
   * @brief  Interrupt Sub-Routine which handles target transmit data in DMA mode.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Tgt_Tx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Tgt_Tx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* Check that a Tx process is ongoing */
   if (hi3c->State == HAL_I3C_STATE_BUSY_TX)
   {
     /* I3C target frame complete event Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_FCF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_FCIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
     {
       /* Clear frame complete flag */
       LL_I3C_ClearFlag_FC(hi3c->Instance);
@@ -6646,7 +7691,7 @@ static HAL_StatusTypeDef I3C_Tgt_Tx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, ui
     }
 
     /* I3C target wakeup event management ----------------------------------*/
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_WKPF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_WKPIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_WKPF) != RESET)
     {
       /* Clear WKP flag */
       LL_I3C_ClearFlag_WKP(hi3c->Instance);
@@ -6668,17 +7713,16 @@ static HAL_StatusTypeDef I3C_Tgt_Tx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, ui
   * @brief  Interrupt Sub-Routine which handles target receive data in DMA mode.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Tgt_Rx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Tgt_Rx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* Check that a Rx process is ongoing */
   if (hi3c->State == HAL_I3C_STATE_BUSY_RX)
   {
     /* I3C target frame complete event Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_FCF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_FCIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
     {
       /* Clear frame complete flag */
       LL_I3C_ClearFlag_FC(hi3c->Instance);
@@ -6714,7 +7758,7 @@ static HAL_StatusTypeDef I3C_Tgt_Rx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, ui
     }
 
     /* I3C target wakeup event management ----------------------------------*/
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_WKPF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_WKPIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_WKPF) != RESET)
     {
       /* Clear WKP flag */
       LL_I3C_ClearFlag_WKP(hi3c->Instance);
@@ -6737,18 +7781,16 @@ static HAL_StatusTypeDef I3C_Tgt_Rx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, ui
   * @brief  Interrupt Sub-Routine which handles controller transmission in interrupt mode.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Ctrl_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Ctrl_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* Check that a Tx process is ongoing */
   if (hi3c->State == HAL_I3C_STATE_BUSY_TX)
   {
     /* Check if Control FIFO requests data */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_CFNFF) != RESET) &&
-        (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_CFNFIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_CFNFF) != RESET)
     {
       if (hi3c->ControlXferCount > 0U)
       {
@@ -6758,8 +7800,7 @@ static HAL_StatusTypeDef I3C_Ctrl_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint3
     }
 
     /* I3C Tx FIFO not full interrupt Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_TXFNFF) != RESET) &&
-        (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_TXFNFIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_TXFNFF) != RESET)
     {
       if (hi3c->TxXferCount > 0U)
       {
@@ -6769,7 +7810,7 @@ static HAL_StatusTypeDef I3C_Ctrl_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint3
     }
 
     /* I3C target frame complete event Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_FCF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_FCIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
     {
       /* Clear frame complete flag */
       LL_I3C_ClearFlag_FC(hi3c->Instance);
@@ -6815,18 +7856,16 @@ static HAL_StatusTypeDef I3C_Ctrl_Tx_ISR(struct __I3C_HandleTypeDef *hi3c, uint3
   * @brief  Interrupt Sub-Routine which handles controller reception in interrupt mode.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Ctrl_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Ctrl_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* Check that an Rx process is ongoing */
   if (hi3c->State == HAL_I3C_STATE_BUSY_RX)
   {
     /* Check if Control FIFO requests data */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_CFNFF) != RESET) &&
-        (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_CFNFIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_CFNFF) != RESET)
     {
       if (hi3c->ControlXferCount > 0U)
       {
@@ -6836,8 +7875,7 @@ static HAL_StatusTypeDef I3C_Ctrl_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint3
     }
 
     /* I3C Rx FIFO not empty interrupt Check */
-    if ((I3C_CHECK_FLAG(itFlags, HAL_I3C_FLAG_RXFNEF) != RESET) &&
-        (I3C_CHECK_IT_SOURCE(itSources, HAL_I3C_IT_RXFNEIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, HAL_I3C_FLAG_RXFNEF) != RESET)
     {
       if (hi3c->RxXferCount > 0U)
       {
@@ -6847,8 +7885,7 @@ static HAL_StatusTypeDef I3C_Ctrl_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint3
     }
 
     /* I3C Tx FIFO not full interrupt Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_TXFNFF) != RESET) &&
-        (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_TXFNFIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_TXFNFF) != RESET)
     {
       if (hi3c->TxXferCount > 0U)
       {
@@ -6858,7 +7895,7 @@ static HAL_StatusTypeDef I3C_Ctrl_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint3
     }
 
     /* I3C target frame complete event Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_FCF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_FCIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
     {
       /* Clear frame complete flag */
       LL_I3C_ClearFlag_FC(hi3c->Instance);
@@ -6900,14 +7937,268 @@ static HAL_StatusTypeDef I3C_Ctrl_Rx_ISR(struct __I3C_HandleTypeDef *hi3c, uint3
 }
 
 /**
+  * @brief  Interrupt Sub-Routine which handles controller multiple transmission/reception in interrupt mode.
+  * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
+  *                            for the specified I3C.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
+  * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
+  */
+static HAL_StatusTypeDef I3C_Ctrl_Multiple_Xfer_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
+{
+  /* Check that a Tx/Rx process is ongoing */
+  if (hi3c->State == HAL_I3C_STATE_BUSY_TX_RX)
+  {
+    /* Check if Control FIFO requests data */
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_CFNFF) != RESET)
+    {
+      if (hi3c->ControlXferCount > 0U)
+      {
+        /* Call control data treatment function */
+        I3C_ControlDataTreatment(hi3c);
+      }
+    }
+
+    /* I3C Tx FIFO not full interrupt Check */
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_TXFNFF) != RESET)
+    {
+      if (hi3c->TxXferCount > 0U)
+      {
+        /* Call Transmit treatment function */
+        hi3c->ptrTxFunc(hi3c);
+      }
+    }
+
+    /* I3C Rx FIFO not empty interrupt Check */
+    if (I3C_CHECK_FLAG(itMasks, HAL_I3C_FLAG_RXFNEF) != RESET)
+    {
+      if (hi3c->RxXferCount > 0U)
+      {
+        /* Call receive treatment function */
+        hi3c->ptrRxFunc(hi3c);
+      }
+    }
+
+    /* I3C target frame complete event Check */
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
+    {
+      /* Clear frame complete flag */
+      LL_I3C_ClearFlag_FC(hi3c->Instance);
+
+      if (hi3c->ControlXferCount == 0U)
+      {
+        /* Disable Tx process interrupts */
+        I3C_Disable_IRQ(hi3c, I3C_XFER_CONTROLLER_TX_IT);
+
+        /* Disable Rx process interrupts */
+        I3C_Disable_IRQ(hi3c, I3C_XFER_CONTROLLER_RX_CCC_IT);
+
+        /* Update handle state parameter */
+        I3C_StateUpdate(hi3c);
+
+        hi3c->ErrorCode = HAL_I3C_ERROR_NONE;
+
+        /* Call the transmit, receive complete callback to inform upper layer of End of Transfer */
+#if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
+        hi3c->CtrlMultipleXferCpltCallback(hi3c);
+#else
+        HAL_I3C_CtrlMultipleXferCpltCallback(hi3c);
+#endif /* USE_HAL_I3C_REGISTER_CALLBACKS == 1U */
+      }
+      else
+      {
+        hi3c->ErrorCode = HAL_I3C_ERROR_NONE;
+
+        /* Then Initiate a Start condition */
+        LL_I3C_RequestTransfer(hi3c->Instance);
+      }
+    }
+  }
+  return HAL_OK;
+}
+
+/**
+  * @brief  Interrupt Sub-Routine which handles controller transmission and Controller received events
+  *         in interrupt mode.
+  * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
+  *                            for the specified I3C.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
+  * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
+  */
+static HAL_StatusTypeDef I3C_Ctrl_Tx_Listen_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
+{
+  /* I3C controller receive IBI event management ---------------------------------------------------------------------*/
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_IBIF) != RESET)
+  {
+    /* Clear IBI request flag */
+    LL_I3C_ClearFlag_IBI(hi3c->Instance);
+
+#if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
+    /* Call registered callback */
+    hi3c->NotifyCallback(hi3c, EVENT_ID_IBI);
+#else
+    /* Asynchronous IBI event Callback */
+    HAL_I3C_NotifyCallback(hi3c, EVENT_ID_IBI);
+#endif /* USE_HAL_I3C_REGISTER_CALLBACKS == 1U */
+  }
+
+  /* I3C controller controller-role request event management ---------------------------------------------------------*/
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_CRF) != RESET)
+  {
+    /* Clear controller-role request flag */
+    LL_I3C_ClearFlag_CR(hi3c->Instance);
+
+#if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
+    /* Call registered callback */
+    hi3c->NotifyCallback(hi3c, EVENT_ID_CR);
+#else
+    /* Asynchronous controller-role event Callback */
+    HAL_I3C_NotifyCallback(hi3c, EVENT_ID_CR);
+#endif /* USE_HAL_I3C_REGISTER_CALLBACKS == 1U */
+  }
+
+  /* I3C controller hot-join event management ------------------------------------------------------------------------*/
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_HJF) != RESET)
+  {
+    /* Clear hot-join flag */
+    LL_I3C_ClearFlag_HJ(hi3c->Instance);
+
+#if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
+    /* Call registered callback */
+    hi3c->NotifyCallback(hi3c, EVENT_ID_HJ);
+#else
+    /* Asynchronous hot-join event Callback */
+    HAL_I3C_NotifyCallback(hi3c, EVENT_ID_HJ);
+#endif /* USE_HAL_I3C_REGISTER_CALLBACKS == 1U */
+  }
+
+  /* ISR controller transmission */
+  return (I3C_Ctrl_Tx_ISR(hi3c, itMasks));
+}
+
+/**
+  * @brief  Interrupt Sub-Routine which handles controller reception and Controller received events in interrupt mode.
+  * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
+  *                            for the specified I3C.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
+  * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
+  */
+static HAL_StatusTypeDef I3C_Ctrl_Rx_Listen_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
+{
+  /* I3C controller receive IBI event management ---------------------------------------------------------------------*/
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_IBIF) != RESET)
+  {
+    /* Clear IBI request flag */
+    LL_I3C_ClearFlag_IBI(hi3c->Instance);
+
+#if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
+    /* Call registered callback */
+    hi3c->NotifyCallback(hi3c, EVENT_ID_IBI);
+#else
+    /* Asynchronous IBI event Callback */
+    HAL_I3C_NotifyCallback(hi3c, EVENT_ID_IBI);
+#endif /* USE_HAL_I3C_REGISTER_CALLBACKS == 1U */
+  }
+
+  /* I3C controller controller-role request event management ---------------------------------------------------------*/
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_CRF) != RESET)
+  {
+    /* Clear controller-role request flag */
+    LL_I3C_ClearFlag_CR(hi3c->Instance);
+
+#if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
+    /* Call registered callback */
+    hi3c->NotifyCallback(hi3c, EVENT_ID_CR);
+#else
+    /* Asynchronous controller-role event Callback */
+    HAL_I3C_NotifyCallback(hi3c, EVENT_ID_CR);
+#endif /* USE_HAL_I3C_REGISTER_CALLBACKS == 1U */
+  }
+
+  /* I3C controller hot-join event management ------------------------------------------------------------------------*/
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_HJF) != RESET)
+  {
+    /* Clear hot-join flag */
+    LL_I3C_ClearFlag_HJ(hi3c->Instance);
+
+#if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
+    /* Call registered callback */
+    hi3c->NotifyCallback(hi3c, EVENT_ID_HJ);
+#else
+    /* Asynchronous hot-join event Callback */
+    HAL_I3C_NotifyCallback(hi3c, EVENT_ID_HJ);
+#endif /* USE_HAL_I3C_REGISTER_CALLBACKS == 1U */
+  }
+
+  /* ISR controller reception */
+  return (I3C_Ctrl_Rx_ISR(hi3c, itMasks));
+}
+
+/**
+  * @brief  Interrupt Sub-Routine which handles controller multiple transmission/reception  and
+  *         Controller received eventsin interrupt mode.
+  * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
+  *                            for the specified I3C.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
+  * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
+  */
+static HAL_StatusTypeDef I3C_Ctrl_Multiple_Xfer_Listen_Event_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
+{
+  /* I3C controller receive IBI event management ---------------------------------------------------------------------*/
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_IBIF) != RESET)
+  {
+    /* Clear IBI request flag */
+    LL_I3C_ClearFlag_IBI(hi3c->Instance);
+
+#if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
+    /* Call registered callback */
+    hi3c->NotifyCallback(hi3c, EVENT_ID_IBI);
+#else
+    /* Asynchronous IBI event Callback */
+    HAL_I3C_NotifyCallback(hi3c, EVENT_ID_IBI);
+#endif /* USE_HAL_I3C_REGISTER_CALLBACKS == 1U */
+  }
+
+  /* I3C controller controller-role request event management ---------------------------------------------------------*/
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_CRF) != RESET)
+  {
+    /* Clear controller-role request flag */
+    LL_I3C_ClearFlag_CR(hi3c->Instance);
+
+#if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
+    /* Call registered callback */
+    hi3c->NotifyCallback(hi3c, EVENT_ID_CR);
+#else
+    /* Asynchronous controller-role event Callback */
+    HAL_I3C_NotifyCallback(hi3c, EVENT_ID_CR);
+#endif /* USE_HAL_I3C_REGISTER_CALLBACKS == 1U */
+  }
+
+  /* I3C controller hot-join event management ------------------------------------------------------------------------*/
+  if (I3C_CHECK_FLAG(itMasks, I3C_EVR_HJF) != RESET)
+  {
+    /* Clear hot-join flag */
+    LL_I3C_ClearFlag_HJ(hi3c->Instance);
+
+#if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
+    /* Call registered callback */
+    hi3c->NotifyCallback(hi3c, EVENT_ID_HJ);
+#else
+    /* Asynchronous hot-join event Callback */
+    HAL_I3C_NotifyCallback(hi3c, EVENT_ID_HJ);
+#endif /* USE_HAL_I3C_REGISTER_CALLBACKS == 1U */
+  }
+
+  /* ISR controller transmission/reception */
+  return (I3C_Ctrl_Multiple_Xfer_ISR(hi3c, itMasks));
+}
+/**
   * @brief  Interrupt Sub-Routine which handles controller CCC Dynamic Address Assignment command in interrupt mode.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Ctrl_DAA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Ctrl_DAA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   uint64_t target_payload = 0U;
 
@@ -6915,16 +8206,14 @@ static HAL_StatusTypeDef I3C_Ctrl_DAA_ISR(struct __I3C_HandleTypeDef *hi3c, uint
   if (hi3c->State == HAL_I3C_STATE_BUSY_DAA)
   {
     /* I3C Control FIFO not full interrupt Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_CFNFF) != RESET) &&
-        (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_CFNFIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_CFNFF) != RESET)
     {
       /* Write ENTDAA CCC information in the control register */
       LL_I3C_ControllerHandleCCC(hi3c->Instance, I3C_BROADCAST_ENTDAA, 0U, LL_I3C_GENERATE_STOP);
     }
 
     /* I3C Tx FIFO not full interrupt Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_TXFNFF) != RESET) &&
-        (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_TXFNFIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_TXFNFF) != RESET)
     {
       /* Check on the Rx FIFO threshold to know the Dynamic Address Assignment treatment process : byte or word */
       if (LL_I3C_GetRxFIFOThreshold(hi3c->Instance) == LL_I3C_RXFIFO_THRESHOLD_1_4)
@@ -6954,7 +8243,7 @@ static HAL_StatusTypeDef I3C_Ctrl_DAA_ISR(struct __I3C_HandleTypeDef *hi3c, uint
     }
 
     /* I3C frame complete event Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_FCF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_FCIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
     {
       /* Clear frame complete flag */
       LL_I3C_ClearFlag_FC(hi3c->Instance);
@@ -6983,17 +8272,16 @@ static HAL_StatusTypeDef I3C_Ctrl_DAA_ISR(struct __I3C_HandleTypeDef *hi3c, uint
   * @brief  Interrupt Sub-Routine which handles controller transmit data in DMA mode.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Ctrl_Tx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Ctrl_Tx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* Check that a Tx process is ongoing */
   if (hi3c->State == HAL_I3C_STATE_BUSY_TX)
   {
     /* I3C target frame complete event Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_FCF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_FCIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
     {
       /* Clear frame complete flag */
       LL_I3C_ClearFlag_FC(hi3c->Instance);
@@ -7052,17 +8340,16 @@ static HAL_StatusTypeDef I3C_Ctrl_Tx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, u
   * @brief  Interrupt Sub-Routine which handles controller receive data in DMA mode.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Ctrl_Rx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Ctrl_Rx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* Check that an Rx process is ongoing */
   if (hi3c->State == HAL_I3C_STATE_BUSY_RX)
   {
     /* I3C target frame complete event Check */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_FCF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_FCIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
     {
       /* Clear frame complete flag */
       LL_I3C_ClearFlag_FC(hi3c->Instance);
@@ -7116,24 +8403,96 @@ static HAL_StatusTypeDef I3C_Ctrl_Rx_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, u
   }
   return HAL_OK;
 }
+
+/**
+  * @brief  Interrupt Sub-Routine which handles controller multiple receive and transmit data in DMA mode.
+  * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
+  *                            for the specified I3C.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
+  * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
+  */
+static HAL_StatusTypeDef I3C_Ctrl_Multiple_Xfer_DMA_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
+{
+  /* Check that an Rx or Tx process is ongoing */
+  if (hi3c->State == HAL_I3C_STATE_BUSY_TX_RX)
+  {
+    /* I3C target frame complete event Check */
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
+    {
+      /* Clear frame complete flag */
+      LL_I3C_ClearFlag_FC(hi3c->Instance);
+
+      if (I3C_GET_DMA_REMAIN_DATA(hi3c->hdmacr) == 0U)
+      {
+        /* Check if all data bytes are received or transmitted */
+        if (I3C_GET_DMA_REMAIN_DATA(hi3c->hdmarx) == 0U)
+        {
+          if (I3C_GET_DMA_REMAIN_DATA(hi3c->hdmatx) == 0U)
+          {
+            /* Disable transfer Tx/Rx process interrupts */
+            I3C_Disable_IRQ(hi3c, I3C_XFER_DMA);
+
+            /* Update handle state parameter */
+            I3C_StateUpdate(hi3c);
+
+            hi3c->ErrorCode = HAL_I3C_ERROR_NONE;
+
+            /* Update the number of remaining data bytes */
+            hi3c->RxXferCount = 0U;
+
+            /* Update the number of remaining data bytes */
+            hi3c->TxXferCount = 0U;
+
+            /* Call controller transmit, receive complete callback to inform upper layer of End of Transfer */
+#if (USE_HAL_I3C_REGISTER_CALLBACKS == 1U)
+            hi3c->CtrlMultipleXferCpltCallback(hi3c);
+#else
+            HAL_I3C_CtrlMultipleXferCpltCallback(hi3c);
+#endif /* USE_HAL_I3C_REGISTER_CALLBACKS == 1U */
+          }
+          else
+          {
+            hi3c->ErrorCode = HAL_I3C_ERROR_SIZE;
+
+            /* Call error treatment function */
+            I3C_ErrorTreatment(hi3c);
+          }
+        }
+        else
+        {
+          hi3c->ErrorCode = HAL_I3C_ERROR_SIZE;
+
+          /* Call error treatment function */
+          I3C_ErrorTreatment(hi3c);
+        }
+      }
+      else
+      {
+        hi3c->ErrorCode = HAL_I3C_ERROR_NONE;
+
+        /* Then Initiate a Start condition */
+        LL_I3C_RequestTransfer(hi3c->Instance);
+      }
+    }
+  }
+  return HAL_OK;
+}
 #endif /* HAL_DMA_MODULE_ENABLED */
 
 /**
   * @brief  Interrupt Sub-Routine which handles abort process in interrupt mode.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration information
   *                            for the specified I3C.
-  * @param  itFlags    : [IN]  Interrupt flags to handle.
-  * @param  itSources  : [IN]  Interrupt sources enabled.
+  * @param  itMasks    : [IN]  Flag Interrupt Masks flags to handle.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_Abort_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itFlags, uint32_t itSources)
+static HAL_StatusTypeDef I3C_Abort_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_t itMasks)
 {
   /* Check that an Abort process is ongoing */
   if (hi3c->State == HAL_I3C_STATE_ABORT)
   {
     /* I3C Rx FIFO not empty interrupt Check */
-    if ((I3C_CHECK_FLAG(itFlags, HAL_I3C_FLAG_RXFNEF) != RESET) &&
-        (I3C_CHECK_IT_SOURCE(itSources, HAL_I3C_IT_RXFNEIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, HAL_I3C_FLAG_RXFNEF) != RESET)
     {
       if (LL_I3C_IsActiveFlag_DOVR(hi3c->Instance) == 1U)
       {
@@ -7145,7 +8504,7 @@ static HAL_StatusTypeDef I3C_Abort_ISR(struct __I3C_HandleTypeDef *hi3c, uint32_
     /* I3C Abort frame complete event Check */
     /* Evenif abort is called, the Frame completion can arrive if abort is requested at the end of the processus */
     /* Evenif completion occurs, treat this end of processus as abort completion process */
-    if ((I3C_CHECK_FLAG(itFlags, I3C_EVR_FCF) != RESET) && (I3C_CHECK_IT_SOURCE(itSources, I3C_IER_FCIE) != RESET))
+    if (I3C_CHECK_FLAG(itMasks, I3C_EVR_FCF) != RESET)
     {
       /* Clear frame complete flag */
       LL_I3C_ClearFlag_FC(hi3c->Instance);
@@ -7574,88 +8933,247 @@ static void I3C_GetErrorSources(I3C_HandleTypeDef *hi3c)
 }
 
 /**
-  * @brief  I3C Tx buffer prior preparation.
+  * @brief  I3C transfer prior preparation.
   * @param  hi3c       : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration
   *                            information for the specified I3C.
   * @param  counter    : [IN]  Number of devices or commands to treat.
   * @param  option     : [IN]  Parameter indicates the transfer option.
   * @retval HAL Status :       Value from HAL_StatusTypeDef enumeration.
   */
-static HAL_StatusTypeDef I3C_TxBuffer_PriorPreparation(I3C_HandleTypeDef *hi3c, uint8_t counter, uint32_t option)
+static HAL_StatusTypeDef I3C_Xfer_PriorPreparation(I3C_HandleTypeDef *hi3c, uint8_t counter, uint32_t option)
 {
-  HAL_StatusTypeDef status = HAL_OK;
-  uint32_t size = 0U;
-  uint32_t global_index = 0U;
+  HAL_StatusTypeDef status  = HAL_OK;
+  uint32_t current_tx_index = 0U;
+  uint32_t global_tx_size   = 0U;
+  uint32_t global_rx_size   = 0U;
+  uint32_t nb_tx_frame      = 0U;
+  uint32_t direction;
 
-  /* Check on the Tx buffer pointer */
-  if (hi3c->pXferData->TxBuf.pBuffer == NULL)
+  for (uint32_t descr_index = 0U; descr_index < counter; descr_index++)
   {
-    status = HAL_ERROR;
-  }
-  else
-  {
-    /* For loop to get the global Tx transfer size */
-    for (uint32_t descr_index = 0U; descr_index < counter; descr_index++)
+    /* Direct CCC command */
+    if ((option & I3C_OPERATION_TYPE_MASK) == LL_I3C_CONTROLLER_MTYPE_DIRECT)
     {
-      /* Check if private or CCC transfer */
-      if (((option & I3C_OPERATION_TYPE_MASK) == LL_I3C_CONTROLLER_MTYPE_DIRECT) ||
-          ((option & I3C_OPERATION_TYPE_MASK) == LL_I3C_CONTROLLER_MTYPE_CCC))
-      {
-        size += hi3c->pCCCDesc[descr_index].CCCBuf.Size;
+      /* Update direction of frame */
+      direction = hi3c->pCCCDesc[descr_index].Direction;
 
-        /* In case of defining byte and direction read, remove size of RX part in the CCCBuf.Size
-        to retrieve the size of defining byte */
-        if (((option & I3C_DEFINE_BYTE_MASK) != 0U) &&
-            (hi3c->pCCCDesc[descr_index].Direction == HAL_I3C_DIRECTION_READ))
+      /* Direction read with Define byte */
+      if (((option & I3C_DEFINE_BYTE_MASK) != 0U) && (direction == HAL_I3C_DIRECTION_READ))
+      {
+        nb_tx_frame += 1U;
+
+        global_tx_size += 1U;
+
+        global_rx_size += hi3c->pCCCDesc[descr_index].CCCBuf.Size - 1U;
+
+        /* Check on the global size and on the Tx buffer pointer */
+        if ((global_tx_size > hi3c->pXferData->TxBuf.Size)    || \
+            (current_tx_index > hi3c->pXferData->TxBuf.Size)  || \
+            (hi3c->pXferData->TxBuf.pBuffer == NULL))
         {
-          size -= hi3c->pXferData->RxBuf.Size;
+          hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
+
+          status = HAL_ERROR;
+        }
+        else
+        {
+          /* Fill global Tx buffer with data and update the current index of the Tx buffer */
+          current_tx_index = I3C_FillTxBuffer_CCC(hi3c, descr_index, 1U, current_tx_index);
+        }
+      }
+      else if (direction == HAL_I3C_DIRECTION_WRITE)
+      {
+        nb_tx_frame += 1U;
+
+        global_tx_size += hi3c->pCCCDesc[descr_index].CCCBuf.Size;
+
+        /* Check on the global size and on the Tx buffer pointer */
+        if ((global_tx_size > hi3c->pXferData->TxBuf.Size)    || \
+            (current_tx_index > hi3c->pXferData->TxBuf.Size)  || \
+            (hi3c->pXferData->TxBuf.pBuffer == NULL))
+        {
+          hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
+
+          status = HAL_ERROR;
+        }
+        else
+        {
+          /* Fill global Tx buffer with data and update the current index of the Tx buffer */
+          current_tx_index = I3C_FillTxBuffer_CCC(hi3c,
+                                                  descr_index,
+                                                  hi3c->pCCCDesc[descr_index].CCCBuf.Size,
+                                                  current_tx_index);
+        }
+      }
+      /* Direction read without Define byte */
+      else
+      {
+        global_rx_size += hi3c->pCCCDesc[descr_index].CCCBuf.Size;
+      }
+    }
+    /* Broadcast CCC command */
+    else if ((option & I3C_OPERATION_TYPE_MASK) == LL_I3C_CONTROLLER_MTYPE_CCC)
+    {
+      /* Update direction of frame */
+      direction = hi3c->pCCCDesc[descr_index].Direction;
+
+      if (direction == HAL_I3C_DIRECTION_WRITE)
+      {
+        nb_tx_frame += 1U;
+
+        global_tx_size += hi3c->pCCCDesc[descr_index].CCCBuf.Size;
+
+        /* Check on the global size and on the Tx buffer pointer */
+        if ((global_tx_size > hi3c->pXferData->TxBuf.Size)    || \
+            (current_tx_index > hi3c->pXferData->TxBuf.Size)  || \
+            (hi3c->pXferData->TxBuf.pBuffer == NULL))
+        {
+          hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
+
+          status = HAL_ERROR;
+        }
+        else
+        {
+          /* Fill global Tx buffer with data and update the current index of the Tx buffer */
+          current_tx_index = I3C_FillTxBuffer_CCC(hi3c,
+                                                  descr_index,
+                                                  hi3c->pCCCDesc[descr_index].CCCBuf.Size,
+                                                  current_tx_index);
         }
       }
       else
       {
-        size += hi3c->pPrivateDesc[descr_index].TxBuf.Size;
+        status = HAL_ERROR;
+      }
+    }
+    /* Private */
+    else
+    {
+      /* Update direction of frame */
+      direction = hi3c->pPrivateDesc[descr_index].Direction;
+
+      if (direction == HAL_I3C_DIRECTION_WRITE)
+      {
+        nb_tx_frame += 1U;
+
+        global_tx_size += hi3c->pPrivateDesc[descr_index].TxBuf.Size;
+
+        /* Check on the global size and on the Tx buffer pointer */
+        if ((global_tx_size > hi3c->pXferData->TxBuf.Size)    || \
+            (current_tx_index > hi3c->pXferData->TxBuf.Size)  || \
+            (hi3c->pXferData->TxBuf.pBuffer == NULL))
+        {
+          hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
+
+          status = HAL_ERROR;
+        }
+        else
+        {
+          /* Fill global Tx buffer with data and update the current index of the Tx buffer */
+          current_tx_index = I3C_FillTxBuffer_Private(hi3c,
+                                                      descr_index,
+                                                      hi3c->pPrivateDesc[descr_index].TxBuf.Size,
+                                                      current_tx_index);
+        }
+      }
+      else
+      {
+        global_rx_size += hi3c->pPrivateDesc[descr_index].RxBuf.Size;
       }
     }
 
-    /* Check on the global size */
-    if (size > hi3c->pXferData->TxBuf.Size)
+    /* Check if there is an error in the Tx Buffer*/
+    if (status == HAL_ERROR)
     {
+      break;
+    }
+  }
+
+  if (status == HAL_OK)
+  {
+    /* Check on the Tx threshold and the number of Tx frame */
+    if (LL_I3C_GetTxFIFOThreshold(hi3c->Instance) == LL_I3C_TXFIFO_THRESHOLD_4_4)
+    {
+      /* LL_I3C_TXFIFO_THRESHOLD_4_4 is not allowed when the transfer descriptor contains
+         multiple transmission frames */
+      if (nb_tx_frame > 1U)
+      {
+        hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+        status = HAL_ERROR;
+      }
+    }
+  }
+
+  if (status == HAL_OK)
+  {
+    /* Check on the size Rx buffer */
+    if (global_rx_size > hi3c->pXferData->RxBuf.Size)
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_INVALID_PARAM;
       status = HAL_ERROR;
     }
     else
     {
-      /* Fill global Tx buffer with data */
-      for (uint32_t descr_index = 0U; descr_index < counter; descr_index++)
-      {
-        /* Check if private or CCC transfer */
-        if (((option & I3C_OPERATION_TYPE_MASK) == LL_I3C_CONTROLLER_MTYPE_DIRECT) ||
-            ((option & I3C_OPERATION_TYPE_MASK) == LL_I3C_CONTROLLER_MTYPE_CCC))
-        {
-          for (uint32_t tx_index = 0U; tx_index < hi3c->pCCCDesc[descr_index].CCCBuf.Size; tx_index++)
-          {
-            hi3c->pXferData->TxBuf.pBuffer[global_index] = hi3c->pCCCDesc[descr_index].CCCBuf.pBuffer[tx_index];
-            global_index++;
-          }
-        }
-        else
-        {
-          for (uint32_t tx_index = 0U; tx_index < hi3c->pPrivateDesc[descr_index].TxBuf.Size; tx_index++)
-          {
-            hi3c->pXferData->TxBuf.pBuffer[global_index] = hi3c->pPrivateDesc[descr_index].TxBuf.pBuffer[tx_index];
-            global_index++;
-          }
-        }
-      }
+      hi3c->RxXferCount = global_rx_size;
     }
 
-    if (status == HAL_OK)
-    {
-      /* Set handle transfer parameters */
-      hi3c->TxXferCount = size;
-    }
+    /* Set handle transfer parameters */
+    hi3c->TxXferCount = global_tx_size;
   }
 
   return status;
+}
+
+/**
+  * @brief  I3C fill Tx Buffer with data from CCC Descriptor.
+  * @param  hi3c           : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration
+  *                                information for the specified I3C.
+  * @param  indexDesc      : [IN]  Index of descriptor.
+  * @param  txSize         : [IN]  Size of Tx data.
+  * @param  txCurrentIndex : [IN]  Current Index of TxBuffer.
+  * @retval index_tx       : [OUT] New current Index of TxBuffer.
+  */
+static uint32_t I3C_FillTxBuffer_CCC(I3C_HandleTypeDef *hi3c,
+                                     uint32_t           indexDesc,
+                                     uint32_t           txSize,
+                                     uint32_t           txCurrentIndex)
+{
+  uint32_t index_tx = txCurrentIndex;
+
+  for (uint32_t index = 0U; index < txSize; index++)
+  {
+    hi3c->pXferData->TxBuf.pBuffer[index_tx] = hi3c->pCCCDesc[indexDesc].CCCBuf.pBuffer[index];
+
+    index_tx++;
+  }
+
+  return index_tx;
+}
+
+/**
+  * @brief  I3C fill Tx Buffer with data from Private Descriptor.
+  * @param  hi3c           : [IN]  Pointer to an I3C_HandleTypeDef structure that contains the configuration
+  *                                information for the specified I3C.
+  * @param  indexDesc      : [IN]  Index of descriptor.
+  * @param  txSize         : [IN]  Size of Tx data.
+  * @param  txCurrentIndex : [IN]  Current Index of TxBuffer.
+  * @retval index_tx       : [OUT] New current Index of TxBuffer.
+  */
+static uint32_t I3C_FillTxBuffer_Private(I3C_HandleTypeDef *hi3c,
+                                         uint32_t           indexDesc,
+                                         uint32_t           txSize,
+                                         uint32_t           txCurrentIndex)
+{
+  uint32_t index_tx = txCurrentIndex;
+
+  for (uint32_t index = 0U; index < txSize; index++)
+  {
+    hi3c->pXferData->TxBuf.pBuffer[index_tx] = hi3c->pPrivateDesc[indexDesc].TxBuf.pBuffer[index];
+
+    index_tx++;
+  }
+
+  return index_tx;
 }
 
 /**
@@ -7693,6 +9211,11 @@ static HAL_StatusTypeDef I3C_ControlBuffer_PriorPreparation(I3C_HandleTypeDef *h
     {
       /* Disable arbitration header */
       LL_I3C_DisableArbitrationHeader(hi3c->Instance);
+    }
+    else
+    {
+      /* Enable arbitration header */
+      LL_I3C_EnableArbitrationHeader(hi3c->Instance);
     }
 
     /* Check on the operation type */
@@ -7750,7 +9273,7 @@ static HAL_StatusTypeDef I3C_ControlBuffer_PriorPreparation(I3C_HandleTypeDef *h
           /* Step 2 : update control buffer value for target address */
           hi3c->pXferData->CtrlBuf.pBuffer[index + 1U] =
             (((uint32_t)hi3c->pCCCDesc[index / 2U].CCCBuf.Size - nb_define_bytes) |
-             hi3c->pCCCDesc->Direction                                            |
+             hi3c->pCCCDesc[index / 2U].Direction                                            |
              ((uint32_t)hi3c->pCCCDesc[index / 2U].TargetAddr << I3C_CR_ADD_Pos)  |
              LL_I3C_CONTROLLER_MTYPE_DIRECT | stop_condition);
         }
@@ -7763,7 +9286,7 @@ static HAL_StatusTypeDef I3C_ControlBuffer_PriorPreparation(I3C_HandleTypeDef *h
         /* At the last device we should generate a stop condition */
         hi3c->pXferData->CtrlBuf.pBuffer[index + 1U] =
           (((uint32_t)hi3c->pCCCDesc[index / 2U].CCCBuf.Size - nb_define_bytes) |
-           hi3c->pCCCDesc->Direction                                            |
+           hi3c->pCCCDesc[index / 2U].Direction                                            |
            ((uint32_t)hi3c->pCCCDesc[index / 2U].TargetAddr << I3C_CR_ADD_Pos)  |
            LL_I3C_CONTROLLER_MTYPE_DIRECT | LL_I3C_GENERATE_STOP);
       }
@@ -7818,6 +9341,128 @@ static HAL_StatusTypeDef I3C_ControlBuffer_PriorPreparation(I3C_HandleTypeDef *h
            ((uint32_t)hi3c->pPrivateDesc[index].TargetAddr << I3C_CR_ADD_Pos) |
            (option & I3C_OPERATION_TYPE_MASK) | LL_I3C_GENERATE_STOP);
       }
+    }
+  }
+
+  return status;
+}
+
+/**
+  * @brief  Check if target device is ready for communication.
+  * @param  hi3c    : Pointer to a I3C_HandleTypeDef structure that contains
+  *         the configuration information for the specified I3C.
+  * @param  pDevice : [IN] Structure to define the device address and the device type.
+  * @param  trials  : [IN] Number of trials
+  * @param  timeout : [IN] Timeout duration
+  * @retval HAL Status :   Value from HAL_StatusTypeDef enumeration.
+  */
+static HAL_StatusTypeDef I3C_Ctrl_IsDevice_Ready(I3C_HandleTypeDef *hi3c,
+                                                 const I3C_DeviceTypeDef *pDevice,
+                                                 uint32_t           trials,
+                                                 uint32_t           timeout)
+{
+  __IO uint32_t I3C_Trials = 0UL;
+  __IO uint32_t exit_condition;
+  uint32_t CR_tmp;
+  uint32_t tickstart;
+  HAL_StatusTypeDef status = HAL_OK;
+  HAL_I3C_StateTypeDef handle_state;
+  uint32_t arbitration_previous_state;
+
+  /* Get I3C handle state */
+  handle_state = hi3c->State;
+
+  /* check on the Mode */
+  if (hi3c->Mode != HAL_I3C_MODE_CONTROLLER)
+  {
+    hi3c->ErrorCode = HAL_I3C_ERROR_NOT_ALLOWED;
+    status = HAL_ERROR;
+  }
+  /* check on the State */
+  else if ((handle_state != HAL_I3C_STATE_READY) && (handle_state != HAL_I3C_STATE_LISTEN))
+  {
+    status = HAL_BUSY;
+  }
+  else
+  {
+    /* Set handle transfer parameters */
+    hi3c->ErrorCode     = HAL_I3C_ERROR_NONE;
+    hi3c->State         = HAL_I3C_STATE_BUSY;
+
+    /* Before modify the arbitration, get the current arbitration state */
+    arbitration_previous_state = LL_I3C_IsEnabledArbitrationHeader(hi3c->Instance);
+
+    /* Disable arbitration header */
+    LL_I3C_DisableArbitrationHeader(hi3c->Instance);
+
+    CR_tmp = (HAL_I3C_DIRECTION_WRITE                                   |
+              ((uint32_t)pDevice->Address << I3C_CR_ADD_Pos)      |
+              pDevice->MessageType | LL_I3C_GENERATE_STOP);
+
+    do
+    {
+      /* Initiate a start condition by writing in the CR register */
+      WRITE_REG(hi3c->Instance->CR, CR_tmp);
+
+      /* Calculate exit_condition value based on Frame complete and error flags */
+      exit_condition = (READ_REG(hi3c->Instance->EVR) & (I3C_EVR_FCF | I3C_EVR_ERRF));
+
+      tickstart = HAL_GetTick();
+
+      while (exit_condition == 0U)
+      {
+        if (timeout != HAL_MAX_DELAY)
+        {
+          if (((HAL_GetTick() - tickstart) > timeout) || (timeout == 0U))
+          {
+            /* Update I3C error code */
+            hi3c->ErrorCode |= HAL_I3C_ERROR_TIMEOUT;
+            status = HAL_TIMEOUT;
+
+            break;
+          }
+        }
+        /* Calculate exit_condition value based on Frame complete and error flags */
+        exit_condition = (READ_REG(hi3c->Instance->EVR) & (I3C_EVR_FCF | I3C_EVR_ERRF));
+      }
+
+      if (status == HAL_OK)
+      {
+        /* Check if the FCF flag has been set */
+        if (__HAL_I3C_GET_FLAG(hi3c, I3C_EVR_FCF) == SET)
+        {
+          /* Clear frame complete flag */
+          LL_I3C_ClearFlag_FC(hi3c->Instance);
+
+          /* Device is ready */
+          break;
+        }
+        else
+        {
+          /* Clear ERR flag */
+          LL_I3C_ClearFlag_ERR(hi3c->Instance);
+        }
+      }
+
+      /* Increment Trials */
+      I3C_Trials++;
+
+    } while ((I3C_Trials < trials) && (status == HAL_OK));
+
+    /* Device is not ready */
+    if (trials == I3C_Trials)
+    {
+      hi3c->ErrorCode = HAL_I3C_ERROR_ADDRESS_NACK;
+      status = HAL_ERROR;
+    }
+
+    /* update state to Previous state */
+    I3C_StateUpdate(hi3c);
+
+    /* Check if previous arbitration state is enabled */
+    if (arbitration_previous_state == 1U)
+    {
+      LL_I3C_EnableArbitrationHeader(hi3c->Instance);
     }
   }
 

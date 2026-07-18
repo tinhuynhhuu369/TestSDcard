@@ -31,7 +31,7 @@ extern "C" {
   * @{
   */
 
-#if defined (ADC1) || defined (ADC2)
+#if defined (ADC1) || defined (ADC2) || defined(ADC3)
 
 /** @defgroup ADC_LL ADC
   * @{
@@ -81,8 +81,6 @@ extern "C" {
 #define ADC_REG_RANK_15_SQRX_BITOFFSET_POS (ADC_SQR4_SQ15_Pos)
 #define ADC_REG_RANK_16_SQRX_BITOFFSET_POS (ADC_SQR4_SQ16_Pos)
 
-
-
 /* Internal mask for ADC group injected sequencer:                            */
 /* To select into literal LL_ADC_INJ_RANK_x the relevant bits for:            */
 /* - data register offset                                                     */
@@ -106,8 +104,6 @@ extern "C" {
 #define ADC_INJ_RANK_2_JSQR_BITOFFSET_POS  (ADC_JSQR_JSQ2_Pos)
 #define ADC_INJ_RANK_3_JSQR_BITOFFSET_POS  (ADC_JSQR_JSQ3_Pos)
 #define ADC_INJ_RANK_4_JSQR_BITOFFSET_POS  (ADC_JSQR_JSQ4_Pos)
-
-
 
 /* Internal mask for ADC group regular trigger:                               */
 /* To select into literal LL_ADC_REG_TRIG_x the relevant bits for:            */
@@ -137,8 +133,6 @@ extern "C" {
 #define ADC_REG_TRIG_EXTSEL_BITOFFSET_POS  (ADC_CFGR_EXTSEL_Pos)
 #define ADC_REG_TRIG_EXTEN_BITOFFSET_POS   (ADC_CFGR_EXTEN_Pos)
 
-
-
 /* Internal mask for ADC group injected trigger:                              */
 /* To select into literal LL_ADC_INJ_TRIG_x the relevant bits for:            */
 /* - injected trigger source                                                  */
@@ -166,11 +160,6 @@ extern "C" {
 /* Definition of ADC group injected trigger bits information.                 */
 #define ADC_INJ_TRIG_EXTSEL_BITOFFSET_POS  (ADC_JSQR_JEXTSEL_Pos)
 #define ADC_INJ_TRIG_EXTEN_BITOFFSET_POS   (ADC_JSQR_JEXTEN_Pos)
-
-
-
-
-
 
 /* Internal mask for ADC channel:                                             */
 /* To select into literal LL_ADC_CHANNEL_x the relevant bits for:             */
@@ -370,23 +359,23 @@ extern "C" {
 
 /* ADC internal channels related definitions */
 /* Internal voltage reference VrefInt */
-#define VREFINT_CAL_ADDR                   ((uint16_t*) (0x08FFF810UL)) /* Internal voltage reference, address of
+#define VREFINT_CAL_ADDR                   ((const uint16_t*) (0x08FFF810UL)) /* Internal voltage reference, address of
                                            parameter VREFINT_CAL: VrefInt ADC raw data acquired at temperature 30 DegC
                                            (tolerance: +-5 DegC), Vref+ = 3.3 V (tolerance: +-10 mV). */
 #define VREFINT_CAL_VREF                   (3300UL)                     /* Analog voltage reference (Vref+) value
                                            with which VrefInt has been calibrated in production
                                            (tolerance: +-10 mV) (unit: mV). */
 /* Temperature sensor */
-#define TEMPSENSOR_CAL1_ADDR               ((uint16_t*) (0x08FFF814UL)) /* Address of parameter TS_CAL1: On STM32H7,
+#define TEMPSENSOR_CAL1_ADDR               ((const uint16_t*) (0x08FFF814UL)) /* Address of parameter TS_CAL1:
                                            temperature sensor ADC raw data acquired at temperature  30 DegC
                                            (tolerance: +-5 DegC), Vref+ = 3.3 V (tolerance: +-10 mV). */
-#define TEMPSENSOR_CAL2_ADDR               ((uint16_t*) (0x08FFF818UL)) /* Address of parameter TS_CAL2: On STM32H7,
-                                           temperature sensor ADC raw data acquired at temperature 110 DegC
+#define TEMPSENSOR_CAL2_ADDR               ((const uint16_t*) (0x08FFF818UL)) /* Address of parameter TS_CAL2:
+                                           temperature sensor ADC raw data acquired at temperature 130 DegC
                                            (tolerance: +-5 DegC), Vref+ = 3.3 V (tolerance: +-10 mV). */
 #define TEMPSENSOR_CAL1_TEMP               (30L)                        /* Temperature at which temperature sensor
                                            has been calibrated in production for data into TEMPSENSOR_CAL1_ADDR
                                            (tolerance: +-5 DegC) (unit: DegC). */
-#define TEMPSENSOR_CAL2_TEMP               (110L)                       /* Temperature at which temperature sensor
+#define TEMPSENSOR_CAL2_TEMP               (130L)                       /* Temperature at which temperature sensor
                                            has been calibrated in production for data into TEMPSENSOR_CAL2_ADDR
                                            (tolerance: +-5 DegC) (unit: DegC). */
 #define TEMPSENSOR_CAL_VREFANALOG          (3300UL)                     /* Analog voltage reference (Vref+) value
@@ -396,7 +385,6 @@ extern "C" {
 /**
   * @}
   */
-
 
 /* Private macros ------------------------------------------------------------*/
 /** @defgroup ADC_LL_Private_Macros ADC Private Macros
@@ -417,7 +405,6 @@ extern "C" {
 /**
   * @}
   */
-
 
 /* Exported types ------------------------------------------------------------*/
 #if defined(USE_FULL_LL_DRIVER)
@@ -948,7 +935,7 @@ typedef struct
                                             | ADC_CHANNEL_18_BITFIELD) /*!< ADC channel ADCx_IN18 */
 #define LL_ADC_CHANNEL_19                  (ADC_CHANNEL_19_NUMBER | ADC_CHANNEL_19_SMP \
                                             | ADC_CHANNEL_19_BITFIELD) /*!< ADC channel ADCx_IN19 */
-#if defined (ADC2)
+#if defined (ADC2) || defined(ADC3)
 #define LL_ADC_CHANNEL_VREFINT             (LL_ADC_CHANNEL_17 | ADC_CHANNEL_ID_INTERNAL_CH)   /*!< ADC internal channel
                                            connected to VrefInt: Internal voltage reference.
                                            On STM32H563xx/573xx, ADC channel available only on ADC instance: ADC1. */
@@ -962,6 +949,19 @@ typedef struct
 #define LL_ADC_CHANNEL_VDDCORE             (LL_ADC_CHANNEL_17 | ADC_CHANNEL_ID_INTERNAL_CH_2) /*!< ADC internal channel
                                            connected to Vddcore.
                                            On STM32H563xx/573xx, ADC channel available only on ADC instance: ADC2. */
+#if defined(ADC3)
+#define LL_ADC_CHANNEL_VBAT_ADC3           (LL_ADC_CHANNEL_14 | ADC_CHANNEL_ID_INTERNAL_CH) /*!< ADC internal channel
+                                           connected to Vbat/4: Vbat voltage through a divider ladder of factor 1/4
+                                           to have channel voltage always below Vdda.
+                                           Channel specific to ADC3 */
+#define LL_ADC_CHANNEL_VDDCORE_ADC3        (LL_ADC_CHANNEL_15 | ADC_CHANNEL_ID_INTERNAL_CH) /*!< ADC internal channel
+                                           connected to Vddcore.
+                                           Channel specific to ADC3 */
+#define LL_ADC_CHANNEL_DAC1_CH1            (LL_ADC_CHANNEL_18 | ADC_CHANNEL_ID_INTERNAL_CH) /*!< ADC internal channel
+connected to DAC1 channel 1, channel specific to ADC2 */
+#define LL_ADC_CHANNEL_DAC1_CH2            (LL_ADC_CHANNEL_19 | ADC_CHANNEL_ID_INTERNAL_CH) /*!< ADC internal channel
+connected to DAC1 channel 1, channel specific to ADC2 */
+#endif /* ADC3 */
 #else
 #define LL_ADC_CHANNEL_VREFINT             (LL_ADC_CHANNEL_17 | ADC_CHANNEL_ID_INTERNAL_CH) /*!< ADC internal channel
                                            connected to VrefInt: Internal voltage reference. */
@@ -1045,6 +1045,12 @@ typedef struct
                                            Trigger edge set to rising edge (default setting). */
 
 /* Triggers specific to some devices of STM32H5 series */
+#if defined(ADC3)
+#define LL_ADC_REG_TRIG_EXT_PLAY_OUT7     (ADC_CFGR_EXTSEL_4 | ADC_CFGR_EXTSEL_2 \
+                                           | ADC_REG_TRIG_EXT_EDGE_DEFAULT)                       /*!< ADC group regular
+                                           conversion trigger from external peripheral: PLAY_OUT7 event.
+                                           Trigger edge set to rising edge (default setting). */
+#endif /* ADC3 */
 #if defined(TIM8)
 /* Devices STM32H563/H573xx */
 #define LL_ADC_REG_TRIG_EXT_TIM4_CH4       (ADC_CFGR_EXTSEL_2 | ADC_CFGR_EXTSEL_0 \
@@ -1141,6 +1147,20 @@ typedef struct
   * @}
   */
 
+#if   defined(ADC3)
+#if defined(ADC_CFGR_ADFCFG)
+/** @defgroup ADC_LL_EC_REG_MDF_TRANSFER  ADC group regular - ADC conversion data transfer to MDF peripheral
+  * @{
+  */
+#define LL_ADC_REG_MDF_TRANSFER_NONE       (0x00000000UL)     /*!< ADC conversions data are not transferred to MDF
+                                           peripheral */
+#define LL_ADC_REG_MDF_TRANSFER_ENABLE     (ADC_CFGR_ADFCFG)  /*!< ADC conversion data are transferred to MDF
+                                           peripheral. This configuration cannot be used if DMA transfer is enabled. */
+/**
+  * @}
+  */
+#endif /* ADC_CFGR_ADFCFG */
+#endif /* ADC3 */
 #if defined(ADC_SMPR1_SMPPLUS)
 /** @defgroup ADC_LL_EC_SAMPLINGTIME_COMMON_CONFIG ADC instance - ADC sampling time common configuration
   * @{
@@ -1338,6 +1358,12 @@ typedef struct
                                            edge set to rising edge (default setting). */
 
 /* Triggers specific to some devices of STM32H5 series */
+#if defined(ADC3)
+#define LL_ADC_INJ_TRIG_EXT_PLAY_OUT9     (ADC_JSQR_JEXTSEL_4 | ADC_JSQR_JEXTSEL_2 \
+                                           | ADC_INJ_TRIG_EXT_EDGE_DEFAULT)                      /*!< ADC group injected
+                                           conversion trigger from external peripheral: PLAY OUT 9. Trigger
+                                           edge set to rising edge (default setting). */
+#endif /* ADC3 */
 #if defined(TIM8)
 /* Devices STM32H563/H573xx */
 #define LL_ADC_INJ_TRIG_EXT_TIM4_TRGO      (ADC_JSQR_JEXTSEL_2 | ADC_JSQR_JEXTSEL_0 \
@@ -1788,7 +1814,67 @@ typedef struct
                                            of ADC internal channel connected to Vddcore,
                                            converted by either group regular or injected.
                                            On STM32H563xx/573xx, ADC channel available only on ADC instance: ADC2. */
-
+#if defined(ADC3)
+#define LL_ADC_AWD_CH_VBAT_ADC3_REG        ((LL_ADC_CHANNEL_VBAT_ADC3  & ADC_CHANNEL_ID_MASK) \
+                                            | ADC_CFGR_AWD1EN | ADC_CFGR_AWD1SGL)    /*!< ADC analog watchdog monitoring
+                                           of ADC internal channel connected to Vbat/4: Vbat voltage through
+                                           a divider ladder of factor 1/4 to have channel voltage always below Vdda,
+                                           converted by group regular only.
+                                           On STM32H563xx/573xx, ADC channel available only on ADC instance: ADC3. */
+#define LL_ADC_AWD_CH_VBAT_ADC3_INJ        ((LL_ADC_CHANNEL_VBAT_ADC3  & ADC_CHANNEL_ID_MASK) \
+                                            | ADC_CFGR_JAWD1EN | ADC_CFGR_AWD1SGL)   /*!< ADC analog watchdog monitoring
+                                           of ADC internal channel connected to Vbat/4: Vbat voltage through
+                                           a divider ladder of factor 1/4 to have channel voltage always below Vdda,
+                                           converted by group injected only.
+                                           On STM32H563xx/573xx, ADC channel available only on ADC instance: ADC3. */
+#define LL_ADC_AWD_CH_VBAT_ADC3_REG_INJ    ((LL_ADC_CHANNEL_VBAT_ADC3  & ADC_CHANNEL_ID_MASK) \
+                                            | ADC_CFGR_JAWD1EN | ADC_CFGR_AWD1EN \
+                                            | ADC_CFGR_AWD1SGL)                      /*!< ADC analog watchdog monitoring
+                                           of ADC internal channel connected to Vbat/4: Vbat voltage through
+                                           a divider ladder of factor 1/4 to have channel voltage always below Vdda.
+                                           On STM32H563xx/573xx, ADC channel available only on ADC instance: ADC3. */
+#define LL_ADC_AWD_CH_VDDCORE_ADC3_REG     ((LL_ADC_CHANNEL_VDDCORE_ADC3 & ADC_CHANNEL_ID_MASK) \
+                                            | ADC_CFGR_AWD1EN | ADC_CFGR_AWD1SGL)    /*!< ADC analog watchdog monitoring
+                                           of ADC internal channel connected to Vddcore, converted by group regular only
+                                           On STM32H563xx/573xx, ADC channel available only on ADC instance: ADC3. */
+#define LL_ADC_AWD_CH_VDDCORE_ADC3_INJ     ((LL_ADC_CHANNEL_VDDCORE_ADC3 & ADC_CHANNEL_ID_MASK) \
+                                            | ADC_CFGR_JAWD1EN | ADC_CFGR_AWD1SGL)   /*!< ADC analog watchdog monitoring
+                                           of ADC internal channel connected to Vddcore,
+                                           converted by group injected only.
+                                           On STM32H563xx/573xx, ADC channel available only on ADC instance: ADC3. */
+#define LL_ADC_AWD_CH_VDDCORE_ADC3_REG_INJ ((LL_ADC_CHANNEL_VDDCORE_ADC3 & ADC_CHANNEL_ID_MASK) \
+                                            | ADC_CFGR_JAWD1EN | ADC_CFGR_AWD1EN \
+                                            | ADC_CFGR_AWD1SGL)                      /*!< ADC analog watchdog monitoring
+                                           of ADC internal channel connected to Vddcore,
+                                           converted by either group regular or injected.
+                                           On STM32H563xx/573xx, ADC channel available only on ADC instance: ADC3. */
+#define LL_ADC_AWD_CH_DAC1CH1_REG         ((LL_ADC_CHANNEL_DAC1CH1      & ADC_CHANNEL_ID_MASK) \
+                                           | ADC_CFGR_AWD1EN | ADC_CFGR_AWD1SGL)    /*!< ADC analog watchdog monitoring
+                                          of ADC internal channel connected to DAC1 channel 1,
+                                          channel specific to ADC3, converted by group regular only */
+#define LL_ADC_AWD_CH_DAC1CH1_INJ         ((LL_ADC_CHANNEL_DAC1CH1      & ADC_CHANNEL_ID_MASK) \
+                                           | ADC_CFGR_JAWD1EN | ADC_CFGR_AWD1SGL)   /*!< ADC analog watchdog monitoring
+                                          of ADC internal channel connected to DAC1 channel 1,
+                                          channel specific to ADC3, converted by group injected only */
+#define LL_ADC_AWD_CH_DAC1CH1_REG_INJ     ((LL_ADC_CHANNEL_DAC1CH1      & ADC_CHANNEL_ID_MASK) \
+                                           | ADC_CFGR_JAWD1EN | ADC_CFGR_AWD1EN \
+                                           | ADC_CFGR_AWD1SGL)                      /*!< ADC analog watchdog monitoring
+                                          of ADC internal channel connected to DAC1 channel 1,
+                                          channel specific to ADC3, converted by either group regular or injected */
+#define LL_ADC_AWD_CH_DAC1CH2_REG         ((LL_ADC_CHANNEL_DAC1CH2     & ADC_CHANNEL_ID_MASK) \
+                                           | ADC_CFGR_AWD1EN | ADC_CFGR_AWD1SGL)    /*!< ADC analog watchdog monitoring
+                                          of ADC internal channel connected to DAC1 channel 1,
+                                          channel specific to ADC3, converted by group regular only */
+#define LL_ADC_AWD_CH_DAC1CH2_INJ         ((LL_ADC_CHANNEL_DAC1CH2     & ADC_CHANNEL_ID_MASK) \
+                                           | ADC_CFGR_JAWD1EN | ADC_CFGR_AWD1SGL)   /*!< ADC analog watchdog monitoring
+                                          of ADC internal channel connected to DAC1 channel 1,
+                                          channel specific to ADC3, converted by group injected only */
+#define LL_ADC_AWD_CH_DAC1CH2_REG_INJ     ((LL_ADC_CHANNEL_DAC1CH2     & ADC_CHANNEL_ID_MASK) \
+                                           | ADC_CFGR_JAWD1EN | ADC_CFGR_AWD1EN \
+                                           | ADC_CFGR_AWD1SGL)                      /*!< ADC analog watchdog monitoring
+                                          of ADC internal channel connected to DAC1 channel 1,
+                                          channel specific to ADC3, converted by either group regular or injected */
+#endif /* ADC3 */
 /* Definitions for backward compatibility with legacy STM32 series */
 #define LL_ADC_AWD_CH_VCORE_REG            LL_ADC_AWD_CH_VDDCORE_REG
 #define LL_ADC_AWD_CH_VCORE_INJ            LL_ADC_AWD_CH_VDDCORE_INJ
@@ -2098,8 +2184,8 @@ typedef struct
 /* Literal set to maximum value (refer to device datasheet,                   */
 /* parameter "tSTART").                                                       */
 /* Unit: us                                                                   */
-#define LL_ADC_DELAY_TEMPSENSOR_STAB_US        (120UL)        /*!< Delay for temperature sensor stabilization time */
-#define LL_ADC_DELAY_TEMPSENSOR_BUFFER_STAB_US ( 15UL)        /*!< Delay for temperature sensor buffer stabilization
+#define LL_ADC_DELAY_TEMPSENSOR_STAB_US        ( 26UL)        /*!< Delay for temperature sensor stabilization time */
+#define LL_ADC_DELAY_TEMPSENSOR_BUFFER_STAB_US ( 26UL)        /*!< Delay for temperature sensor buffer stabilization
                                                                    time (starting from ADC enable, refer to
                                                                    @ref LL_ADC_Enable()) */
 
@@ -2696,7 +2782,15 @@ typedef struct
   * @param  __ADCx__ ADC instance
   * @retval ADC common register instance
   */
+#if defined(ADC3_COMMON)
+#define __LL_ADC_COMMON_INSTANCE(__ADCx__) \
+  ((((__ADCx__) == ADC1) || ((__ADCx__) == ADC2))                              \
+   ? (ADC12_COMMON)                                                            \
+   : (ADC3_COMMON)                                                             \
+  )
+#else
 #define __LL_ADC_COMMON_INSTANCE(__ADCx__)  (ADC12_COMMON)
+#endif /* ADC3_COMMON */
 /**
   * @brief  Helper macro to check if all ADC instances sharing the same
   *         ADC common instance are disabled.
@@ -2714,7 +2808,13 @@ typedef struct
   *         Value "1" if at least one ADC instance sharing the same ADC common instance
   *         is enabled.
   */
-#if defined(ADC2)
+#if defined(ADC3)
+#define __LL_ADC_IS_ENABLED_ALL_COMMON_INSTANCE(__ADCXY_COMMON__) \
+  (((__ADCXY_COMMON__) == ADC12_COMMON)                                        \
+   ? (LL_ADC_IsEnabled(ADC1) | LL_ADC_IsEnabled(ADC2))                         \
+   : (LL_ADC_IsEnabled(ADC3))                                                  \
+  )
+#elif defined(ADC2)
 #define __LL_ADC_IS_ENABLED_ALL_COMMON_INSTANCE(__ADCXY_COMMON__)              \
   (LL_ADC_IsEnabled(ADC1) | LL_ADC_IsEnabled(ADC2))
 #else
@@ -2785,6 +2885,32 @@ typedef struct
 ((__ADC_DATA__) * (__VREFANALOG_VOLTAGE__)                                   \
  / __LL_ADC_DIGITAL_SCALE(__ADC_RESOLUTION__)                                \
 )
+
+/**
+  * @brief  Helper macro to calculate the voltage (unit: mVolt)
+  *         corresponding to a ADC conversion data (unit: digital value) in
+  *         differential ended mode.
+  * @note   ADC data from ADC data register is unsigned and centered around
+  *         middle code in. Converted voltage can be positive or negative
+  *         depending on differential input voltages.
+  * @note   Analog reference voltage (Vref+) must be either known from
+  *         user board environment or can be calculated using ADC measurement
+  *         and ADC helper macro @ref __LL_ADC_CALC_VREFANALOG_VOLTAGE().
+  * @param  __VREFANALOG_VOLTAGE__ Analog reference voltage (unit: mV)
+  * @param  __ADC_DATA__ ADC conversion data (unit: digital value).
+  * @param  __ADC_RESOLUTION__ This parameter can be one of the following values:
+  *         @arg @ref LL_ADC_RESOLUTION_12B
+  *         @arg @ref LL_ADC_RESOLUTION_10B
+  *         @arg @ref LL_ADC_RESOLUTION_8B
+  *         @arg @ref LL_ADC_RESOLUTION_6B
+  * @retval ADC conversion data equivalent voltage value (unit: mVolt)
+  */
+#define __LL_ADC_CALC_DIFF_DATA_TO_VOLTAGE(__VREFANALOG_VOLTAGE__,\
+                                           __ADC_DATA__,\
+                                           __ADC_RESOLUTION__)\
+((int32_t)((__ADC_DATA__) << 1U) * (int32_t)(__VREFANALOG_VOLTAGE__)\
+ / (int32_t)(__LL_ADC_DIGITAL_SCALE(__ADC_RESOLUTION__))\
+ - (int32_t)(__VREFANALOG_VOLTAGE__))
 
 /**
   * @brief  Helper macro to calculate analog reference voltage (Vref+)
@@ -3242,7 +3368,9 @@ __STATIC_INLINE uint32_t LL_ADC_GetCommonPathInternalCh(const ADC_Common_TypeDef
   */
 __STATIC_INLINE void LL_ADC_EnableChannelVDDcore(ADC_TypeDef *ADCx)
 {
-  SET_BIT(ADCx->OR, ADC_OR_OP0);
+  /* Prevent unused argument(s) compilation warning */
+  (void)(ADCx);
+  SET_BIT(ADC2->OR, ADC_OR_OP0);
 }
 #else
 /**
@@ -3269,7 +3397,9 @@ __STATIC_INLINE void LL_ADC_EnableChannelVDDcore(ADC_TypeDef *ADCx)
   */
 __STATIC_INLINE void LL_ADC_DisableChannelVDDcore(ADC_TypeDef *ADCx)
 {
-  CLEAR_BIT(ADCx->OR, ADC_OR_OP0);
+  /* Prevent unused argument(s) compilation warning */
+  (void)(ADCx);
+  CLEAR_BIT(ADC2->OR, ADC_OR_OP0);
 }
 #else
 /**
@@ -3289,29 +3419,27 @@ __STATIC_INLINE void LL_ADC_DisableChannelVDDcore(ADC_TypeDef *ADCx)
   * @brief  Enable Channel 0 GPIO switch control.
   * @note   On this STM32 series, Channel 0 channel connection to GPIO is controlled via specific register.
   * @note   On this STM32 series, Channel 0 GPIO switch control must be enabled when INP0 is used.
+  * @note   On this STM32 series, LL_ADC_EnableChannel0_GPIO available on all instances but ADC2.
   * @rmtoll OR       OP0       LL_ADC_EnableChannel0_GPIO
   * @param  ADCx ADC instance
   * @retval None
   */
-__STATIC_INLINE void LL_ADC_EnableChannel0_GPIO(const ADC_TypeDef *ADCx)
+__STATIC_INLINE void LL_ADC_EnableChannel0_GPIO(ADC_TypeDef *ADCx)
 {
-  /* Prevent unused argument(s) compilation warning */
-  (void)(ADCx);
-  SET_BIT(ADC1->OR, ADC_OR_OP0);
+  SET_BIT(ADCx->OR, ADC_OR_OP0);
 }
 
 /**
   * @brief  Disable Channel 0 GPIO switch control.
   * @note   On this STM32 series, Channel 0 connection to GPIO is controlled via specific register.
+  * @note   On this STM32 series, LL_ADC_DisableChannel0_GPIO available on all instances but ADC2.
   * @rmtoll OR       OP0       LL_ADC_DisableChannel0_GPIO
   * @param  ADCx ADC instance
   * @retval None
   */
-__STATIC_INLINE void LL_ADC_DisableChannel0_GPIO(const ADC_TypeDef *ADCx)
+__STATIC_INLINE void LL_ADC_DisableChannel0_GPIO(ADC_TypeDef *ADCx)
 {
-  /* Prevent unused argument(s) compilation warning */
-  (void)(ADCx);
-  CLEAR_BIT(ADC1->OR, ADC_OR_OP0);
+  CLEAR_BIT(ADCx->OR, ADC_OR_OP0);
 }
 
 /**
@@ -4620,6 +4748,44 @@ __STATIC_INLINE uint32_t LL_ADC_REG_GetDMATransfer(const ADC_TypeDef *ADCx)
   return (uint32_t)(READ_BIT(ADCx->CFGR, ADC_CFGR_DMAEN | ADC_CFGR_DMACFG));
 }
 
+#if   defined(ADC3)
+#if defined(ADC_CFGR_ADFCFG)
+/**
+  * @brief  Set ADC group regular conversion data transfer to MDF (ADF).
+  * @note   MDF transfer cannot be used if DMA transfer is enabled.
+  * @note   To configure MDF source address (peripheral address),
+  *         use the same function as for DMA transfer:
+  *         function @ref LL_ADC_DMA_GetRegAddr().
+  * @note   On this STM32 series, setting of this feature is conditioned to
+  *         ADC state:
+  *         ADC must be disabled or enabled without conversion on going
+  *         on either groups regular or injected.
+  * @rmtoll CFGR     ADFCFG       LL_ADC_REG_GetMDFTransfer
+  * @param  ADCx ADC instance
+  * @param  MDFTransfer This parameter can be one of the following values:
+  *         @arg @ref LL_ADC_REG_MDF_TRANSFER_NONE
+  *         @arg @ref LL_ADC_REG_MDF_TRANSFER_ENABLE
+  * @retval None
+  */
+__STATIC_INLINE void LL_ADC_REG_SetMDFTransfer(ADC_TypeDef *ADCx, uint32_t MDFTransfer)
+{
+  MODIFY_REG(ADCx->CFGR, ADC_CFGR_ADFCFG, MDFTransfer);
+}
+
+/**
+  * @brief  Get ADC group regular conversion data transfer to MDF (ADF).
+  * @rmtoll CFGR     ADFCFG       LL_ADC_REG_GetMDFTransfer
+  * @param  ADCx ADC instance
+  * @retval Returned value can be one of the following values:
+  *         @arg @ref LL_ADC_REG_MDF_TRANSFER_NONE
+  *         @arg @ref LL_ADC_REG_MDF_TRANSFER_ENABLE
+  */
+__STATIC_INLINE uint32_t LL_ADC_REG_GetMDFTransfer(const ADC_TypeDef *ADCx)
+{
+  return (uint32_t)(READ_BIT(ADCx->CFGR, ADC_CFGR_ADFCFG));
+}
+#endif /* ADC_CFGR_ADFCFG */
+#endif /* ADC3 */
 /**
   * @brief  Set ADC group regular behavior in case of overrun:
   *         data preserved or overwritten.
@@ -8303,7 +8469,7 @@ void        LL_ADC_INJ_StructInit(LL_ADC_INJ_InitTypeDef *pADC_InjInitStruct);
   * @}
   */
 
-#endif /* ADC1 || ADC2 */
+#endif /* ADC1 || ADC2 || ADC3 */
 
 /**
   * @}
