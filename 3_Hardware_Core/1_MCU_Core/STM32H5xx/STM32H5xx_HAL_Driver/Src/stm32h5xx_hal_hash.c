@@ -305,7 +305,7 @@ HAL_StatusTypeDef HAL_HASH_DeInit(HASH_HandleTypeDef *hhash)
   *         the configuration information for HASH module
   * @retval HAL status
   */
-HAL_StatusTypeDef HAL_HASH_SetConfig(HASH_HandleTypeDef *hhash, HASH_ConfigTypeDef *pConf)
+HAL_StatusTypeDef HAL_HASH_SetConfig(HASH_HandleTypeDef *hhash, const HASH_ConfigTypeDef *pConf)
 {
   uint32_t cr_value;
 
@@ -441,11 +441,11 @@ __weak void HAL_HASH_MspDeInit(HASH_HandleTypeDef *hhash)
   * @param hhash HASH handle
   * @param CallbackID ID of the callback to be registered
   *        This parameter can be one of the following values:
-  *          @arg @ref HAL_HASH_INPUTCPLT_CB_ID HASH input completion Callback ID
-  *          @arg @ref HAL_HASH_DGSTCPLT_CB_ID HASH digest computation completion Callback ID
-  *          @arg @ref HAL_HASH_ERROR_CB_ID HASH error Callback ID
-  *          @arg @ref HAL_HASH_MSPINIT_CB_ID HASH MspInit callback ID
-  *          @arg @ref HAL_HASH_MSPDEINIT_CB_ID HASH MspDeInit callback ID
+  *          @arg HAL_HASH_INPUTCPLT_CB_ID input completion callback ID
+  *          @arg HAL_HASH_DGSTCPLT_CB_ID digest computation completion callback ID
+  *          @arg HAL_HASH_ERROR_CB_ID error callback ID
+  *          @arg HAL_HASH_MSPINIT_CB_ID MspInit callback ID
+  *          @arg HAL_HASH_MSPDEINIT_CB_ID MspDeInit callback ID
   * @param pCallback pointer to the Callback function
   * @retval status
   */
@@ -530,11 +530,11 @@ HAL_StatusTypeDef HAL_HASH_RegisterCallback(HASH_HandleTypeDef *hhash, HAL_HASH_
   * @param hhash HASH handle
   * @param CallbackID ID of the callback to be unregistered
   *        This parameter can be one of the following values:
-  *          @arg @ref HAL_HASH_INPUTCPLT_CB_ID HASH input completion Callback ID
-  *          @arg @ref HAL_HASH_DGSTCPLT_CB_ID HASH digest computation completion Callback ID
-  *          @arg @ref HAL_HASH_ERROR_CB_ID HASH error Callback ID
-  *          @arg @ref HAL_HASH_MSPINIT_CB_ID HASH MspInit callback ID
-  *          @arg @ref HAL_HASH_MSPDEINIT_CB_ID HASH MspDeInit callback ID
+  *          @arg HAL_HASH_INPUTCPLT_CB_ID HASH input completion Callback ID
+  *          @arg HAL_HASH_DGSTCPLT_CB_ID HASH digest computation completion Callback ID
+  *          @arg HAL_HASH_ERROR_CB_ID HASH error Callback ID
+  *          @arg HAL_HASH_MSPINIT_CB_ID HASH MspInit callback ID
+  *          @arg HAL_HASH_MSPDEINIT_CB_ID HASH MspDeInit callback ID
   * @retval status
   */
 HAL_StatusTypeDef HAL_HASH_UnRegisterCallback(HASH_HandleTypeDef *hhash, HAL_HASH_CallbackIDTypeDef CallbackID)
@@ -1868,11 +1868,10 @@ HAL_StatusTypeDef HAL_HASH_HMAC_Start_IT(HASH_HandleTypeDef *hhash, const uint8_
   {
     return HAL_BUSY;
   }
-
+  status = HASH_WriteData_IT(hhash);
   /* Enable the specified HASH interrupt*/
   __HAL_HASH_ENABLE_IT(hhash, HASH_IT_DINI | HASH_IT_DCI);
 
-  status = HASH_WriteData_IT(hhash);
 
   /* Return function status */
   return status;
@@ -1949,10 +1948,10 @@ HAL_StatusTypeDef HAL_HASH_HMAC_Accumulate_IT(HASH_HandleTypeDef *hhash, const u
       /* Set the phase */
       hhash->Phase = HAL_HASH_PHASE_PROCESS;
     }
+    status = HASH_WriteData_IT(hhash);
     /* Enable the specified HASH interrupt*/
     __HAL_HASH_ENABLE_IT(hhash, HASH_IT_DINI | HASH_IT_DCI);
 
-    status = HASH_WriteData_IT(hhash);
   }
   else
   {
@@ -1999,10 +1998,10 @@ HAL_StatusTypeDef HAL_HASH_HMAC_AccumulateLast_IT(HASH_HandleTypeDef *hhash, con
     hhash->Size = Size;
     /* Set multi buffers accumulation flag */
     hhash->Accumulation = 0U;
+    status = HASH_WriteData_IT(hhash);
     /* Enable the specified HASH interrupt*/
     __HAL_HASH_ENABLE_IT(hhash, HASH_IT_DINI | HASH_IT_DCI);
 
-    status = HASH_WriteData_IT(hhash);
   }
   else
   {
@@ -2226,9 +2225,11 @@ HAL_StatusTypeDef HAL_HASH_HMAC_Start_DMA(HASH_HandleTypeDef *hhash, const uint8
 void HAL_HASH_IRQHandler(HASH_HandleTypeDef *hhash)
 {
   HAL_StatusTypeDef status;
+  uint32_t itsource = hhash->Instance->IMR;
+  uint32_t itflag   = hhash->Instance->SR;
 
   /* If digest is ready */
-  if (__HAL_HASH_GET_FLAG(hhash, HASH_FLAG_DCIS))
+  if ((itflag & HASH_FLAG_DCIS) == HASH_FLAG_DCIS)
   {
     /* Read the digest */
     HASH_GetDigest(hhash, hhash->pHashOutBuffPtr, HASH_DIGEST_LENGTH(hhash));
@@ -2250,9 +2251,9 @@ void HAL_HASH_IRQHandler(HASH_HandleTypeDef *hhash)
 
   }
   /* If Peripheral ready to accept new data */
-  if (__HAL_HASH_GET_FLAG(hhash, HASH_FLAG_DINIS))
+  if (((itflag & HASH_FLAG_DINIS) == HASH_FLAG_DINIS) && ((itflag & HASH_FLAG_DCIS) != HASH_FLAG_DCIS))
   {
-    if (__HAL_HASH_GET_IT_SOURCE(hhash, HASH_IT_DINI))
+    if ((itsource & HASH_IT_DINI) == HASH_IT_DINI)
     {
       status = HASH_WriteData_IT(hhash);
       if (status != HAL_OK)
@@ -2528,13 +2529,56 @@ static void HASH_WriteData(HASH_HandleTypeDef *hhash, const uint8_t *pInBuffer, 
 {
   uint32_t buffercounter;
   __IO uint32_t inputaddr = (uint32_t) pInBuffer;
+  uint8_t tmp1;
+  uint8_t tmp2;
+  uint8_t tmp3;
 
-
-  for (buffercounter = 0U; buffercounter < Size ; buffercounter += 4U)
+  for (buffercounter = 0U; buffercounter < (Size / 4U) ; buffercounter++)
   {
     /* Write input data 4 bytes at a time */
     hhash->Instance->DIN = *(uint32_t *)inputaddr;
     inputaddr += 4U;
+    hhash->HashInCount += 4U;
+  }
+
+  if ((Size % 4U) != 0U)
+  {
+    if (hhash->Init.DataType == HASH_HALFWORD_SWAP)
+    {
+      /* Write remaining input data */
+      if ((Size % 4U) <= 2U)
+      {
+        hhash->Instance->DIN = (uint32_t) * (uint16_t *)inputaddr;
+      }
+      if ((Size % 4U) == 3U)
+      {
+        hhash->Instance->DIN = *(uint32_t *)inputaddr;
+      }
+    }
+    else if ((hhash->Init.DataType == HASH_BYTE_SWAP)
+             || (hhash->Init.DataType == HASH_BIT_SWAP))  /* byte swap or bit swap or */
+    {
+      /* Write remaining input data */
+      if ((Size % 4U) == 1U)
+      {
+        hhash->Instance->DIN = (uint32_t) * (uint8_t *)inputaddr;
+      }
+      if ((Size % 4U) == 2U)
+      {
+        hhash->Instance->DIN = (uint32_t) * (uint16_t *)inputaddr;
+      }
+      if ((Size % 4U) == 3U)
+      {
+        tmp1 = *(uint8_t *)inputaddr;
+        tmp2 = *(((uint8_t *)inputaddr) + 1U);
+        tmp3 = *(((uint8_t *)inputaddr) + 2U);
+        hhash->Instance->DIN = ((uint32_t)tmp1) | ((uint32_t)tmp2 << 8U) | ((uint32_t)tmp3 << 16U);
+      }
+    }
+    else
+    {
+      hhash->Instance->DIN = *(uint32_t *)inputaddr;
+    }
     hhash->HashInCount += 4U;
   }
 }
@@ -2913,7 +2957,7 @@ static HAL_StatusTypeDef HASH_WriteData_IT(HASH_HandleTypeDef *hhash)
       }
     }
   }
-  else if ((hhash->State == HAL_HASH_STATE_SUSPENDED))
+  else if (hhash->State == HAL_HASH_STATE_SUSPENDED)
   {
     return HAL_OK;
   }
@@ -2943,31 +2987,32 @@ static HAL_StatusTypeDef HASH_WriteData_IT(HASH_HandleTypeDef *hhash)
 static void HASH_GetDigest(const HASH_HandleTypeDef *hhash, const uint8_t *pMsgDigest, uint8_t Size)
 {
   uint32_t msgdigest = (uint32_t)pMsgDigest;
+  UNUSED(hhash);
 
   switch (Size)
   {
     case 20:  /* SHA1 */
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[0]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[0]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[1]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[1]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[2]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[2]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[3]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[3]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[4]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[4]);
       break;
 
     case 28:  /* SHA224 */
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[0]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[0]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[1]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[1]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[2]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[2]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[3]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[3]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[4]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[4]);
       msgdigest += 4U;
       *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[5]);
       msgdigest += 4U;
@@ -2975,15 +3020,15 @@ static void HASH_GetDigest(const HASH_HandleTypeDef *hhash, const uint8_t *pMsgD
 
       break;
     case 32:   /* SHA256 */
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[0]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[0]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[1]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[1]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[2]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[2]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[3]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[3]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[4]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[4]);
       msgdigest += 4U;
       *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[5]);
       msgdigest += 4U;
@@ -2993,15 +3038,15 @@ static void HASH_GetDigest(const HASH_HandleTypeDef *hhash, const uint8_t *pMsgD
       break;
 #if defined(HASH_ALGOSELECTION_SHA512)
     case 48:   /* SHA384 */
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[0]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[0]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[1]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[1]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[2]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[2]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[3]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[3]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[4]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[4]);
       msgdigest += 4U;
       *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[5]);
       msgdigest += 4U;
@@ -3019,15 +3064,15 @@ static void HASH_GetDigest(const HASH_HandleTypeDef *hhash, const uint8_t *pMsgD
       break;
 
     case 64:   /* SHA 512 */
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[0]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[0]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[1]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[1]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[2]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[2]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[3]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[3]);
       msgdigest += 4U;
-      *(uint32_t *)(msgdigest) = __REV(hhash->Instance->HR[4]);
+      *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[4]);
       msgdigest += 4U;
       *(uint32_t *)(msgdigest) = __REV(HASH_DIGEST->HR[5]);
       msgdigest += 4U;
@@ -3071,43 +3116,20 @@ static HAL_StatusTypeDef HASH_WaitOnFlagUntilTimeout(HASH_HandleTypeDef *hhash, 
 {
   uint32_t tickstart = HAL_GetTick();
 
-  /* Wait until flag is set */
-  if (Status == RESET)
+  while (__HAL_HASH_GET_FLAG(hhash, Flag) == Status)
   {
-    while (__HAL_HASH_GET_FLAG(hhash, Flag) == RESET)
+    /* Check for the Timeout */
+    if (Timeout != HAL_MAX_DELAY)
     {
-      /* Check for the Timeout */
-      if (Timeout != HAL_MAX_DELAY)
+      if (((HAL_GetTick() - tickstart) > Timeout) || (Timeout == 0U))
       {
-        if (((HAL_GetTick() - tickstart) > Timeout) || (Timeout == 0U))
-        {
-          /* Set State to Ready to be able to restart later on */
-          hhash->State  = HAL_HASH_STATE_READY;
-          hhash->ErrorCode |= HAL_HASH_ERROR_TIMEOUT;
-          /* Process Unlocked */
-          __HAL_UNLOCK(hhash);
-          return HAL_ERROR;
-        }
-      }
-    }
-  }
-  else
-  {
-    while (__HAL_HASH_GET_FLAG(hhash, Flag) != RESET)
-    {
-      /* Check for the Timeout */
-      if (Timeout != HAL_MAX_DELAY)
-      {
-        if (((HAL_GetTick() - tickstart) > Timeout) || (Timeout == 0U))
-        {
-          /* Set State to Ready to be able to restart later on */
-          hhash->State  = HAL_HASH_STATE_READY;
-          hhash->ErrorCode |= HAL_HASH_ERROR_TIMEOUT;
-          /* Process Unlocked */
-          __HAL_UNLOCK(hhash);
+        /* Set State to Ready to be able to restart later on */
+        hhash->State  = HAL_HASH_STATE_READY;
+        hhash->ErrorCode |= HAL_HASH_ERROR_TIMEOUT;
+        /* Process Unlocked */
+        __HAL_UNLOCK(hhash);
 
-          return HAL_ERROR;
-        }
+        return HAL_ERROR;
       }
     }
   }

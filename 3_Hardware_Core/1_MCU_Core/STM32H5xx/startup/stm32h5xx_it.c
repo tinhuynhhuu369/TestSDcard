@@ -21,19 +21,11 @@
 #include "stm32h5xx_hal.h"
 #include "stm32h5xx_it.h"
 /* Private includes ----------------------------------------------------------*/
-#include    <1_Application\3_User_Interface\5_Vehicle_Data_Process\Vehicle_Data_Manager.h>
 
-extern void KeyBoardTimerISR(void);   
-extern void Battery_SysTick_Handler(void);
-#if (CHRYSLER_FCA_EN)
-extern void Chrysler_FCA_SysTick_Handler(void);
-#endif
 /* Private typedef -----------------------------------------------------------*/
 /* Private define ------------------------------------------------------------*/
 /* Private macro -------------------------------------------------------------*/
 /* Private variables ---------------------------------------------------------*/
-long int iTick=0;
-extern enumbool blBattery;
 
 /* Private function prototypes -----------------------------------------------*/
 /* Private user code ---------------------------------------------------------*/
