@@ -227,6 +227,7 @@
                 <option>
                     <name>CCDefines</name>
                     <state>STM32H563xx=1</state>
+                    <state>USE_HAL_DRIVER=1</state>
                 </option>
                 <option>
                     <name>CCPreprocFile</name>
@@ -2822,6 +2823,9 @@
                         </file>
                         <file>
                             <name>$PROJ_DIR$\..\3_Hardware_Core\1_MCU_Core\STM32H5xx\STM32H5xx_HAL_Driver\Src\stm32h5xx_hal_msp_template.c</name>
+                            <excluded>
+                                <configuration>Debug</configuration>
+                            </excluded>
                         </file>
                         <file>
                             <name>$PROJ_DIR$\..\3_Hardware_Core\1_MCU_Core\STM32H5xx\STM32H5xx_HAL_Driver\Src\stm32h5xx_hal_nand.c</name>
@@ -2927,12 +2931,21 @@
                         </file>
                         <file>
                             <name>$PROJ_DIR$\..\3_Hardware_Core\1_MCU_Core\STM32H5xx\STM32H5xx_HAL_Driver\Src\stm32h5xx_hal_timebase_rtc_alarm_template.c</name>
+                            <excluded>
+                                <configuration>Debug</configuration>
+                            </excluded>
                         </file>
                         <file>
                             <name>$PROJ_DIR$\..\3_Hardware_Core\1_MCU_Core\STM32H5xx\STM32H5xx_HAL_Driver\Src\stm32h5xx_hal_timebase_rtc_wakeup_template.c</name>
+                            <excluded>
+                                <configuration>Debug</configuration>
+                            </excluded>
                         </file>
                         <file>
                             <name>$PROJ_DIR$\..\3_Hardware_Core\1_MCU_Core\STM32H5xx\STM32H5xx_HAL_Driver\Src\stm32h5xx_hal_timebase_tim_template.c</name>
+                            <excluded>
+                                <configuration>Debug</configuration>
+                            </excluded>
                         </file>
                         <file>
                             <name>$PROJ_DIR$\..\3_Hardware_Core\1_MCU_Core\STM32H5xx\STM32H5xx_HAL_Driver\Src\stm32h5xx_hal_uart.c</name>

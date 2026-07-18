@@ -1,11 +1,19 @@
-#ifndef STM32H745I_DISCOVERY_MMC_H
-#define STM32H745I_DISCOVERY_MMC_H
+#ifndef INNOVA7INCH_SDMMC_H
+#define INNOVA7INCH_SDMMC_H
 
 #ifdef __cplusplus
  extern "C" {
-#endif 
+#endif
 
+#include "stm32h5xx_hal.h"
+
+/* Transfer mode: 0 = polling, 1 = interrupt, 2 = DMA */
 #define USE_SDMMC_TRANSFER_MODE         2
+
+/* Board storage on SDMMC1 is a microSD card only (STM32H563RGT6, LQFP64).
+ * Set to 1 only on boards that also populate an eMMC; doing so additionally
+ * requires HAL_MMC_MODULE_ENABLED in stm32h5xx_hal_conf.h. */
+#define USE_SDMMC_EMMC                  0
 
 typedef enum __enumStorageMemoryType
 {

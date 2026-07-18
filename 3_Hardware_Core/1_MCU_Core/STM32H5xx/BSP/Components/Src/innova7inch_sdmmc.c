@@ -1,10 +1,12 @@
 #include "innova7inch_sdmmc.h"
 
 SD_HandleTypeDef strtSDHandle;
-MMC_HandleTypeDef strtMMCHandle;
-
 HAL_SD_CardInfoTypeDef strtSDCardInfo;
+
+#if USE_SDMMC_EMMC
+MMC_HandleTypeDef strtMMCHandle;
 HAL_MMC_CardInfoTypeDef strtMMCCardInfo;
+#endif
 
 enumStorageMemoryType eStorageMemoryType = MEMORY_TYPE_NONE;
 
@@ -15,17 +17,7 @@ void HAL_SD_TxCpltCallback(SD_HandleTypeDef *hsd)
     bSDMMC_TransferStatus = SDMMC_TRANSFER_TX_COMPLETE;
 }
 
-void HAL_MMC_TxCpltCallback(MMC_HandleTypeDef *hmmc)
-{
-    bSDMMC_TransferStatus = SDMMC_TRANSFER_TX_COMPLETE;
-}
-
 void HAL_SD_RxCpltCallback(SD_HandleTypeDef *hsd)
-{
-    bSDMMC_TransferStatus = SDMMC_TRANSFER_RX_COMPLETE;
-}
-
-void HAL_MMC_RxCpltCallback(MMC_HandleTypeDef *hmmc)
 {
     bSDMMC_TransferStatus = SDMMC_TRANSFER_RX_COMPLETE;
 }
@@ -35,19 +27,33 @@ void HAL_SD_ErrorCallback(SD_HandleTypeDef *hsd)
     bSDMMC_TransferStatus = SDMMC_TRANSFER_ERROR;
 }
 
+#if USE_SDMMC_EMMC
+void HAL_MMC_TxCpltCallback(MMC_HandleTypeDef *hmmc)
+{
+    bSDMMC_TransferStatus = SDMMC_TRANSFER_TX_COMPLETE;
+}
+
+void HAL_MMC_RxCpltCallback(MMC_HandleTypeDef *hmmc)
+{
+    bSDMMC_TransferStatus = SDMMC_TRANSFER_RX_COMPLETE;
+}
+
 void HAL_MMC_ErrorCallback(MMC_HandleTypeDef *hmmc)
 {
     bSDMMC_TransferStatus = SDMMC_TRANSFER_ERROR;
 }
+#endif /* USE_SDMMC_EMMC */
 
 void SDMMC1_IRQHandler(void);
 void SDMMC1_IRQHandler(void)
 {
+#if USE_SDMMC_EMMC
     if (eStorageMemoryType == MEMORY_TYPE_EMMC)
     {
         HAL_MMC_IRQHandler(&strtMMCHandle);
     }
     else
+#endif
     {
         HAL_SD_IRQHandler(&strtSDHandle);
     }
@@ -85,6 +91,7 @@ static void BSP_SDMMC_MspInit(enumStorageMemoryType eStorageMemoryType)
     HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 #endif
     
+#if USE_SDMMC_EMMC
     if (eStorageMemoryType == MEMORY_TYPE_EMMC)
     {
         //Reset
@@ -92,15 +99,15 @@ static void BSP_SDMMC_MspInit(enumStorageMemoryType eStorageMemoryType)
         GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
         GPIO_InitStruct.Pin = EMMC_RST_PIN;
         HAL_GPIO_Init(EMMC_RST_PORT, &GPIO_InitStruct);
-        
+
         HAL_GPIO_WritePin(EMMC_RST_PORT, EMMC_RST_PIN, GPIO_PIN_RESET);
         HAL_Delay(2);
         HAL_GPIO_WritePin(EMMC_RST_PORT, EMMC_RST_PIN, GPIO_PIN_SET);
     }
-    else
-    {
-    }
-    
+#else
+    (void)eStorageMemoryType;
+#endif /* USE_SDMMC_EMMC */
+
     HAL_NVIC_SetPriority(SDMMC1_IRQn, 2, 0);
     HAL_NVIC_EnableIRQ(SDMMC1_IRQn);
 }
@@ -111,10 +118,10 @@ uint8_t BSP_SDMMC_Init(void)
     
     RCC_PeriphCLKInitTypeDef PeriphClkInitStruct = {0};
     
-#if defined(STM32H563xx)
-    PeriphClkInitStruct.PLL2.PLL2M = 2;
-#elif defined(STM32H5E5xx)
+#if defined(STM32H5E5xx)
     PeriphClkInitStruct.PLL2.PLL2M = 6;
+#else /* STM32H563xx (HSE = 8 MHz): PLL2 ref = 8/2 = 4 MHz */
+    PeriphClkInitStruct.PLL2.PLL2M = 2;
 #endif
     PeriphClkInitStruct.PLL2.PLL2Source = RCC_PLL2_SOURCE_HSE;
     PeriphClkInitStruct.PLL2.PLL2N = 100;
@@ -149,8 +156,9 @@ uint8_t BSP_SDMMC_Init(void)
     
     if (HAL_SD_Init(&strtSDHandle) != HAL_OK)
     {
+#if USE_SDMMC_EMMC
         BSP_SDMMC_MspInit(MEMORY_TYPE_EMMC);
-        
+
         strtMMCHandle.Instance = SDMMC1;
         strtMMCHandle.Init.ClockEdge = SDMMC_CLOCK_EDGE_RISING;
         strtMMCHandle.Init.ClockPowerSave = SDMMC_CLOCK_POWER_SAVE_DISABLE;
@@ -158,7 +166,7 @@ uint8_t BSP_SDMMC_Init(void)
         strtMMCHandle.Init.HardwareFlowControl = SDMMC_HARDWARE_FLOW_CONTROL_ENABLE;
         /* SDMMC High Speed Frequency (50Mhz max) for Peripheral CLK 200MHz*/
         strtMMCHandle.Init.ClockDiv = SDMMC_HSpeed_CLK_DIV;
-        
+
         if (HAL_MMC_Init(&strtMMCHandle) != HAL_OK)
         {
             return SDMMC_ERROR;
@@ -166,13 +174,16 @@ uint8_t BSP_SDMMC_Init(void)
         else
         {
             HAL_MMC_GetCardInfo(&strtMMCHandle, &strtMMCCardInfo);
-            
+
             eStorageMemoryType = MEMORY_TYPE_EMMC;
-            
+
             return SDMMC_OK;
         }
+#else
+        return SDMMC_ERROR;
+#endif /* USE_SDMMC_EMMC */
     }
-    
+
     HAL_SD_GetCardInfo(&strtSDHandle, &strtSDCardInfo);
     
     eStorageMemoryType = MEMORY_TYPE_SDCARD;
@@ -182,16 +193,20 @@ uint8_t BSP_SDMMC_Init(void)
 
 uint8_t BSP_SDMMC_Get_LogBlockInfo(uint32_t *LogBlockSize, uint32_t *LogBlockNbr)
 {
+#if USE_SDMMC_EMMC
     if (eStorageMemoryType == MEMORY_TYPE_EMMC)
     {
         *LogBlockSize = strtMMCCardInfo.LogBlockSize;
         *LogBlockNbr = strtMMCCardInfo.LogBlockNbr;
     }
     else
+#endif
     {
         *LogBlockSize = strtSDCardInfo.LogBlockSize;
         *LogBlockNbr = strtSDCardInfo.LogBlockNbr;
     }
+
+    return SDMMC_OK;
 }
 
 static uint8_t BSP_SDMMC_CheckTransferStatusWithTimeout(uint8_t bSDMMC_TransferStatusFlag)
@@ -216,6 +231,7 @@ uint8_t BSP_SDMMC_CheckCardStateWithTimeout(void)
     
     while (HAL_GetTick() - timer < SDMMC_CHECK_STATUS_TIMEOUT)
     {
+#if USE_SDMMC_EMMC
         if (eStorageMemoryType == MEMORY_TYPE_EMMC)
         {
             if (HAL_MMC_GetCardState(&strtMMCHandle) == HAL_MMC_CARD_TRANSFER)
@@ -224,6 +240,7 @@ uint8_t BSP_SDMMC_CheckCardStateWithTimeout(void)
             }
         }
         else
+#endif
         {
             if (HAL_SD_GetCardState(&strtSDHandle) == HAL_SD_CARD_TRANSFER)
             {
@@ -239,7 +256,8 @@ uint8_t BSP_SDMMC_WriteBlocks(uint8_t *pData, uint32_t WriteAddr, uint32_t NumOf
 {
 RETRY_SDMMC_WRITE:
     uint8_t blStatus = SDMMC_ERROR;
-    
+
+#if USE_SDMMC_EMMC
     if (eStorageMemoryType == MEMORY_TYPE_EMMC)
     {
 #if (USE_SDMMC_TRANSFER_MODE == 0)
@@ -260,6 +278,7 @@ RETRY_SDMMC_WRITE:
 #endif
     }
     else
+#endif /* USE_SDMMC_EMMC */
     {
 #if (USE_SDMMC_TRANSFER_MODE == 0)
         if (HAL_SD_WriteBlocks(&strtSDHandle, pData, WriteAddr, NumOfBlocks, SDMMC_WRITE_TIMEOUT) == HAL_OK)
@@ -295,7 +314,8 @@ uint8_t BSP_SDMMC_ReadBlocks(uint8_t *pData, uint32_t ReadAddr, uint32_t NumOfBl
 {
 RETRY_SDMMC_READ:
     uint8_t blStatus = SDMMC_ERROR;
-    
+
+#if USE_SDMMC_EMMC
     if (eStorageMemoryType == MEMORY_TYPE_EMMC)
     {
 #if (USE_SDMMC_TRANSFER_MODE == 0)
@@ -316,6 +336,7 @@ RETRY_SDMMC_READ:
 #endif
     }
     else
+#endif /* USE_SDMMC_EMMC */
     {
 #if (USE_SDMMC_TRANSFER_MODE == 0)
         if (HAL_SD_ReadBlocks(&strtSDHandle, (uint8_t *)pData, ReadAddr, NumOfBlocks, SDMMC_WRITE_TIMEOUT) == HAL_OK)
